@@ -22,7 +22,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 from . import __version__
 from .paths import APP_DIR, DATA_DIR, INSTALLED
 
-ASSET = "RL-Music-Overlay-Setup.exe"
+ASSET = "Musync-Setup.exe"
 SOURCE_FILE = APP_DIR / "update_source.txt"  # "owner/repo", written by the build
 FOLDER = DATA_DIR / "updates"
 CHECK_SECONDS = 6 * 60 * 60
@@ -54,7 +54,7 @@ def pick(release: dict) -> tuple[str, str, str] | None:
 
 
 def _open(url: str):
-    request = urllib.request.Request(url, headers={"User-Agent": "RL-Music-Overlay"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Musync"})
     return urllib.request.urlopen(request, timeout=30)
 
 

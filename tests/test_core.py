@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from rl_music_overlay.chords import (
+from musync.chords import (
     BUTTONS,
     KEYS,
     ChordDetector,
@@ -12,8 +12,8 @@ from rl_music_overlay.chords import (
     chord_label,
     find_conflict,
 )
-from rl_music_overlay.config import Config, default_bindings, default_keyboard_bindings
-from rl_music_overlay.media import MediaController, PlaybackStatus, Track
+from musync.config import Config, default_bindings, default_keyboard_bindings
+from musync.media import MediaController, PlaybackStatus, Track
 
 
 def test_combo_fires_once_until_pressed_again():
@@ -61,7 +61,7 @@ def test_chord_label():
 
 def test_config_round_trip(tmp_path):
     path = tmp_path / "config.json"
-    cfg = Config(position="bottom_left", bindings={**default_bindings(), "next": ["paddle1"]})
+    cfg = Config(overlay_x=0.25, overlay_y=1.0, bindings={**default_bindings(), "next": ["paddle1"]})
     cfg.save(path)
     assert Config.load(path) == cfg
 
@@ -186,10 +186,10 @@ def test_clear_waits_for_the_next_song_that_starts():
 
 
 def test_game_chat_blocks_until_closed():
-    from rl_music_overlay.typing_guard import CHAT_SECONDS, ChatTracker
+    from musync.typing_guard import CHAT_SECONDS, ChatTracker
 
-    now, focused = [0.0], [True]
-    chat = ChatTracker(lambda: focused[0], lambda: now[0])
+    now, title = [0.0], ["Rocket League (64-bit, DX11, Cooked)"]
+    chat = ChatTracker(lambda: title[0], lambda: now[0])
     T, ENTER, ESC = 0x54, 0x0D, 0x1B
 
     def tap(key):
@@ -204,19 +204,57 @@ def test_game_chat_blocks_until_closed():
         assert chat.open
         tap(close)
         assert not chat.open
-    focused[0] = False
+    title[0] = "Notepad"
     tap(T)
-    assert not chat.open  # typed in some other program
-    focused[0] = True
+    assert not chat.open  # some other program, or a game whose keys we don't know
+    title[0] = "VALORANT  "
+    tap(T)
+    assert not chat.open
+    tap(ENTER)
+    assert chat.open  # Enter both opens and sends
+    tap(ENTER)
+    assert not chat.open
+    title[0] = "Minecraft 1.21"
     tap(T)
     now[0] += CHAT_SECONDS + 1
     assert not chat.open  # never stuck
 
 
+def test_overlay_position_from_older_settings():
+    from musync.placement import PRESETS, preset_at, to_fraction
+
+    for name, spot in PRESETS.items():
+        old = Config.from_dict({"position": name, "game_window_title": "Rocket League"})
+        assert (old.overlay_x, old.overlay_y) == spot and preset_at(*spot) == name
+        assert old.game_window_title == "Rocket League"
+    assert Config.from_dict({"game_window_title": ""}).game_window_title == ""
+    odd = Config.from_dict({"overlay_x": 7, "overlay_y": float("nan")})
+    assert (odd.overlay_x, odd.overlay_y) == (1.0, 0.0)
+    assert to_fraction(-50, 1000) == 0 and to_fraction(480, 1000) == 0.5
+    assert to_fraction(300, 1000) == 0.3 and to_fraction(5, 0) == 0
+
+
+def test_settings_follow_the_new_name(tmp_path):
+    from musync.paths import adopt
+
+    old, new = tmp_path / "RL Music Overlay", tmp_path / "Musync"
+    (old / "updates").mkdir(parents=True)
+    new.mkdir()
+    for name in ("config.json", "spotify_token.bin", "log.txt", "updates/update.json"):
+        (old / name).write_text("mine")
+    adopt(old, new)
+    assert sorted(f.name for f in new.iterdir()) == ["config.json", "spotify_token.bin"]
+    assert not old.exists()
+    old.mkdir()
+    (old / "config.json").write_text("stale")
+    adopt(old, new)  # never replaces newer settings, or deletes what it didn't move
+    assert (new / "config.json").read_text() == "mine" and (old / "config.json").exists()
+
+
 def test_typing_only_blocks_keyboard():
     from types import SimpleNamespace
 
-    from rl_music_overlay.app import App
+    from musync.app import App
 
     def typing(in_game, in_chat, elsewhere, enabled=True):
         app = SimpleNamespace(

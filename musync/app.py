@@ -23,6 +23,7 @@ from .party.engine import PartyEngine, PartyView
 from .typing_guard import TypingGuard
 from .updates import Updater, install_at_start
 
+# The name predates "Musync" and stays, so that older copies notice newer ones.
 # The override lets a test run beside the real app.
 INSTANCE_NAME = os.environ.get("RL_MUSIC_OVERLAY_INSTANCE", "rl-music-overlay")
 
@@ -36,7 +37,7 @@ class App(QObject):
             "keyboard": ChordDetector(self.config.keyboard_bindings),
         }
         self.controller = ControllerReader()
-        self.keyboard = KeyboardReader(self.config.keyboard_bindings, self._in_game)
+        self.keyboard = KeyboardReader(self.config.keyboard_bindings)
         self.keyboard.watch_chat = self.config.ignore_while_typing
         self.typing = TypingGuard()
         self.updater = Updater(self.config.auto_update)
@@ -77,10 +78,13 @@ class App(QObject):
         self.window.update_requested.connect(self._update)
         self.updater.ready.connect(self.window.show_update)
         self.media.cleared.connect(self.window.home.show_cleared)
-        self.window.preview_requested.connect(self.overlay.preview)
+        placing = self.window.overlay
+        placing.moving_changed.connect(self.overlay.set_moving)
+        self.overlay.moved.connect(placing.move_to)
+        self.overlay.moving_ended.connect(placing.stop_moving)
 
         self.tray = QSystemTrayIcon(icons.app_icon(), self)
-        self.tray.setToolTip("RL Music Overlay")
+        self.tray.setToolTip("Musync")
         self._menu = QMenu()
         for text, slot in (
             ("Open", self.show_window),
@@ -133,7 +137,7 @@ class App(QObject):
         self.keyboard.capturing = on
 
     def _in_game(self) -> bool:
-        return bool(win32.focused_window(self.config.game_window_title))
+        return bool(win32.game_in_front(self.config.game_window_title))
 
     def _is_typing(self, in_game: bool, in_chat: bool) -> bool:
         if not self.config.ignore_while_typing:
@@ -245,7 +249,7 @@ def main() -> int:
     paths.prepare()
     options = sys.argv[1:]
     qt = QApplication(sys.argv)
-    qt.setApplicationName("RL Music Overlay")
+    qt.setApplicationName("Musync")
     qt.setWindowIcon(icons.app_icon())
     qt.setQuitOnLastWindowClosed(False)
     if options[:1] == ["--self-test"] and len(options) == 2:

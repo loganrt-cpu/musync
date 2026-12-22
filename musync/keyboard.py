@@ -1,8 +1,8 @@
 """Reads keyboard binds while the game has focus.
 
 There is no keyboard hook. We ask Windows whether particular keys are down, and
-only about keys that are bound, plus the few that open and close Rocket
-League's chat (see typing_guard.py); all keys are checked only while the player is
+only about keys that are bound, plus the few that open and close games'
+chats (see typing_guard.py); all keys are checked only while the player is
 recording a new bind in the settings window.
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
@@ -28,12 +28,10 @@ def read_keys(keys: Iterable[str] = KEYS) -> frozenset[str]:
 class KeyboardReader(QObject):
     pressed_changed = pyqtSignal(frozenset, bool)  # keys, game chat was already open
 
-    def __init__(
-        self, bindings: Mapping[str, Iterable[str]], game_focused: Callable[[], bool]
-    ) -> None:
+    def __init__(self, bindings: Mapping[str, Iterable[str]]) -> None:
         super().__init__()
         self.watch_chat = True
-        self._chat = ChatTracker(game_focused)
+        self._chat = ChatTracker()
         self.capturing = False  # True while a new bind is being recorded
         self.set_bindings(bindings)
         self._stop = threading.Event()

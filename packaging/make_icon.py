@@ -8,7 +8,7 @@ from PyQt6.QtCore import QBuffer
 from PyQt6.QtGui import QGuiApplication
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from rl_music_overlay.icons import app_pixmap  # noqa: E402
+from musync.icons import app_pixmap  # noqa: E402
 
 app = QGuiApplication(["", "-platform", "offscreen"])
 images = []

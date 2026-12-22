@@ -2,11 +2,11 @@
 # machines: it changes the PC it runs on, so it refuses to run anywhere else.
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only for GitHub Actions.' }
-$setup = Resolve-Path 'dist\RL-Music-Overlay-Setup.exe'
-$dir = "$env:LOCALAPPDATA\Programs\RL Music Overlay"
-$exe = "$dir\RL Music Overlay.exe"
-$data = "$env:APPDATA\RL Music Overlay"
-$startMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\RL Music Overlay.lnk"
+$setup = Resolve-Path 'dist\Musync-Setup.exe'
+$dir = "$env:LOCALAPPDATA\Programs\Musync"
+$exe = "$dir\Musync.exe"
+$data = "$env:APPDATA\Musync"
+$startMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Musync.lnk"
 
 function Invoke-Program($file, $arguments) {
     $p = Start-Process $file $arguments -PassThru
@@ -14,9 +14,9 @@ function Invoke-Program($file, $arguments) {
     if ($p.ExitCode) { throw "$file $arguments failed ($($p.ExitCode))" }
 }
 function Assert($what, $ok) { if (-not $ok) { throw "FAILED: $what" }; "ok  $what" }
-function Get-App { @(Get-Process 'RL Music Overlay' -ErrorAction SilentlyContinue) }
-function Wait-App($count) {
-    foreach ($i in 1..60) { if ((Get-App).Count -eq $count) { return $true }; Start-Sleep -Milliseconds 500 }
+function Get-App($name = 'Musync') { @(Get-Process $name -ErrorAction SilentlyContinue) }
+function Wait-App($count, $name = 'Musync') {
+    foreach ($i in 1..60) { if ((Get-App $name).Count -eq $count) { return $true }; Start-Sleep -Milliseconds 500 }
     $false
 }
 
@@ -54,3 +54,33 @@ foreach ($i in 1..20) { if (Test-Path $dir) { Start-Sleep -Milliseconds 500 } }
 Assert 'uninstall removes the program' (-not (Test-Path $exe))
 Assert 'uninstall removes the shortcut' (-not (Test-Path $startMenu))
 Assert 'silent uninstall keeps settings' (Test-Path "$data\config.json")
+
+# Someone with the last version under the old name, updating from inside the app
+Remove-Item $data -Recurse -Force
+$oldName = 'RL Music Overlay'
+$oldDir = "$env:LOCALAPPDATA\Programs\$oldName"
+$oldData = "$env:APPDATA\$oldName"
+$oldSetup = "$env:RUNNER_TEMP\old-setup.exe"
+$ProgressPreference = 'SilentlyContinue'
+Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v2.1.0/RL-Music-Overlay-Setup.exe" -OutFile $oldSetup
+Invoke-Program $oldSetup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=desktop,startup'
+New-Item -ItemType Directory -Force $oldData | Out-Null
+Set-Content "$oldData\config.json" '{"scale": 123, "position": "bottom_left"}'
+Start-Process "$oldDir\$oldName.exe" '--background'
+Assert '2.1 starts' (Wait-App 1 $oldName)
+Invoke-Program $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /REOPEN=background'
+Assert '2.1 was closed' (Wait-App 0 $oldName)
+Assert '2.1 updates into the new app' (Wait-App 1)
+Start-Sleep 3
+Assert 'old program is gone' (-not (Test-Path "$oldDir\$oldName.exe"))
+Assert 'new program is in place' (Test-Path "$oldDir\Musync.exe")
+Assert 'browser extension stays where browsers load it' (Test-Path "$oldDir\browser_extension\manifest.json")
+foreach ($place in 'Programs', 'Startup', 'DesktopDirectory') {
+    $folder = [Environment]::GetFolderPath($place)
+    Assert "$place shortcut renamed" ((Test-Path "$folder\Musync.lnk") -and -not (Test-Path "$folder\$oldName.lnk"))
+}
+Assert 'settings came along' ((Get-Content "$data\config.json" -Raw) -match '123')
+$entries = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -in 'Musync', $oldName })
+Assert 'listed once in Windows, under the new name' ($entries.Count -eq 1 -and $entries[0].DisplayName -eq 'Musync')
+Invoke-Program "$oldDir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+Assert 'and uninstalls' ((Wait-App 0) -and -not (Test-Path "$oldDir\Musync.exe"))

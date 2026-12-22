@@ -1,5 +1,5 @@
 import sys
 
-from rl_music_overlay.app import main
+from musync.app import main
 
 sys.exit(main())

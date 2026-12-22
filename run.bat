@@ -18,7 +18,7 @@ echo Installing what the app needs...
 copy /y requirements.txt .venv\installed.txt >nul
 
 :launch
-start "" .venv\Scripts\pythonw.exe -m rl_music_overlay
+start "" .venv\Scripts\pythonw.exe -m musync
 exit /b 0
 
 :no_python

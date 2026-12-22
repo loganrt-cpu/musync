@@ -90,7 +90,6 @@ class Dot(QWidget):
 
 class MainWindow(QWidget):
     config_changed = pyqtSignal()
-    preview_requested = pyqtSignal()
     action_requested = pyqtSignal(str)  # previous, play_pause, next or clear
     update_requested = pyqtSignal()
     keyboard_capture = pyqtSignal(bool)  # on while a keyboard bind is recorded
@@ -100,7 +99,7 @@ class MainWindow(QWidget):
         self.accent = theme.DEFAULT_ACCENT
         self._controller = False
         self._playstation: bool | None = None
-        self.setWindowTitle("RL Music Overlay")
+        self.setWindowTitle("Musync")
         self.setStyleSheet(theme.stylesheet(self.accent))
         self.setMinimumSize(960, 600)
         self.resize(1080, 760)
@@ -127,7 +126,6 @@ class MainWindow(QWidget):
         self.home.action_requested.connect(self.action_requested)
         self.party.open_page.connect(self.open)
         self.controls.keyboard_capture.connect(self.keyboard_capture)
-        self.overlay.preview_requested.connect(self.preview_requested)
         self.open("home")
         self._show_binds()
         QApplication.instance().installEventFilter(self)
@@ -147,7 +145,7 @@ class MainWindow(QWidget):
         picture.setDevicePixelRatio(2)
         logo.setPixmap(picture)
         brand.addWidget(logo)
-        brand.addWidget(QLabel("RL Music Overlay", objectName="brand"), 1)
+        brand.addWidget(QLabel("Musync", objectName="brand"), 1)
         box.addLayout(brand)
         box.addSpacing(20)
         group = QButtonGroup(self)

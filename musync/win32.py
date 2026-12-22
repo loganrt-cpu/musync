@@ -7,6 +7,7 @@ read, hooked or injected into.
 from __future__ import annotations
 
 import ctypes
+import os
 from ctypes import wintypes
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -22,6 +23,11 @@ user32.SetWindowPos.argtypes = (
 user32.keybd_event.argtypes = (wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_size_t)
 
 
+user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+user32.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
 user32.GetAsyncKeyState.argtypes = (ctypes.c_int,)
 user32.GetAsyncKeyState.restype = ctypes.c_short
 
@@ -38,20 +44,61 @@ class MONITORINFO(ctypes.Structure):
 user32.GetMonitorInfoW.argtypes = (wintypes.HMONITOR, ctypes.POINTER(MONITORINFO))
 
 MONITOR_DEFAULTTONEAREST = 2
+GWL_STYLE, WS_CAPTION = -16, 0xC00000
+# Things that fill the screen without being a game: the desktop, the Alt+Tab
+# view, slide shows, and browsers (and apps built on them) in full screen.
+NOT_GAMES = {
+    "Progman", "WorkerW", "XamlExplorerHostIslandWindow", "MultitaskingViewFrame",
+    "ForegroundStaging", "screenClass", "Chrome_WidgetWin_1", "MozillaWindowClass",
+}  # fmt: skip
 HWND_TOPMOST = wintypes.HWND(-1)
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x1, 0x2, 0x10
 KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP = 0x1, 0x2
 MEDIA_KEYS = {"next": 0xB0, "previous": 0xB1, "play_pause": 0xB3}
 
 
-def focused_window(title_prefix: str) -> int | None:
-    """Handle of the foreground window if its title starts with `title_prefix`."""
+def foreground_title() -> str:
+    title = ctypes.create_unicode_buffer(256)
+    user32.GetWindowTextW(user32.GetForegroundWindow(), title, len(title))
+    return title.value
+
+
+def game_in_front(windowed_title: str = "") -> int | None:
+    """Handle of the foreground window if it looks like a game.
+
+    That's one that fills its monitor without a title bar, or whose title
+    starts with `windowed_title`.
+    """
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
         return None
-    title = ctypes.create_unicode_buffer(256)
-    user32.GetWindowTextW(hwnd, title, len(title))
-    return hwnd if title.value.lower().startswith(title_prefix.lower()) else None
+    process = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process))
+    if process.value == os.getpid():
+        return None
+    if windowed_title and foreground_title().lower().startswith(windowed_title.lower()):
+        return hwnd
+    return hwnd if _fills_monitor(hwnd) and _class_name(hwnd) not in NOT_GAMES else None
+
+
+def _class_name(hwnd: int) -> str:
+    name = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(hwnd, name, len(name))
+    return name.value
+
+
+def _fills_monitor(hwnd: int) -> bool:
+    if user32.GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION == WS_CAPTION:
+        return False
+    window, screen = wintypes.RECT(), _monitor_rect(hwnd)
+    if screen is None or not user32.GetWindowRect(hwnd, ctypes.byref(window)):
+        return False
+    return (
+        window.left <= screen.left
+        and window.top <= screen.top
+        and window.right >= screen.right
+        and window.bottom >= screen.bottom
+    )
 
 
 def key_down(virtual_key: int) -> bool:
@@ -66,13 +113,16 @@ def dark_title_bar(hwnd: int, red: int, green: int, blue: int) -> None:
         dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), attribute, ctypes.byref(data), 4)
 
 
-def monitor_origin(hwnd: int) -> tuple[int, int] | None:
-    """Top-left corner, in physical pixels, of the monitor showing `hwnd`."""
+def _monitor_rect(hwnd: int) -> wintypes.RECT | None:
     info = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
     monitor = user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
-    if not user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
-        return None
-    return info.rcMonitor.left, info.rcMonitor.top
+    return info.rcMonitor if user32.GetMonitorInfoW(monitor, ctypes.byref(info)) else None
+
+
+def monitor_origin(hwnd: int) -> tuple[int, int] | None:
+    """Top-left corner, in physical pixels, of the monitor showing `hwnd`."""
+    screen = _monitor_rect(hwnd)
+    return (screen.left, screen.top) if screen else None
 
 
 def keep_on_top(hwnd: int) -> None:

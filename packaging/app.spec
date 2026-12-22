@@ -8,8 +8,8 @@ from PyInstaller.utils.win32.versioninfo import (
 )
 
 ROOT = Path(SPECPATH).parent
-NAME = "RL Music Overlay"
-VERSION = re.search(r'__version__ = "(.+?)"', (ROOT / "rl_music_overlay/__init__.py").read_text())[1]
+NAME = "Musync"
+VERSION = re.search(r'__version__ = "(.+?)"', (ROOT / "musync/__init__.py").read_text())[1]
 numbers = tuple(int(n) for n in VERSION.split(".")) + (0,)
 
 version_info = VSVersionInfo(

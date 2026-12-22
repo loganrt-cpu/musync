@@ -1,5 +1,5 @@
 # Builds and tests the installer on every push. When the version number in
-# rl_music_overlay/__init__.py is new, it's also published as a release, which
+# musync/__init__.py is new, it's also published as a release, which
 # is what installed copies update from.
 name: Build and release
 
@@ -44,15 +44,17 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: installer
-          path: dist/RL-Music-Overlay-Setup.exe
+          path: dist/Musync-Setup.exe
       - name: Publish if the version is new
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
-          $version = [regex]::Match((Get-Content rl_music_overlay/__init__.py -Raw), '__version__ = "(.+?)"').Groups[1].Value
+          $version = [regex]::Match((Get-Content musync/__init__.py -Raw), '__version__ = "(.+?)"').Groups[1].Value
           gh release view "v$version" *> $null
           if ($LASTEXITCODE -eq 0) { "v$version is already published"; exit 0 }
-          gh release create "v$version" dist/RL-Music-Overlay-Setup.exe --target $env:GITHUB_SHA --title "RL Music Overlay $version" --generate-notes
+          # Version 2.1 and older look for the installer under the app's old name.
+          Copy-Item dist/Musync-Setup.exe dist/RL-Music-Overlay-Setup.exe
+          gh release create "v$version" dist/Musync-Setup.exe dist/RL-Music-Overlay-Setup.exe --target $env:GITHUB_SHA --title "Musync $version" --generate-notes
           exit $LASTEXITCODE

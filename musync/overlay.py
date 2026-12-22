@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QPointF, QPropertyAnimation, QRectF, Qt, QTimer
+from PyQt6.QtCore import QPoint, QPointF, QPropertyAnimation, QRect, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QFont,
@@ -20,6 +20,7 @@ from . import theme, win32
 from .config import Config
 from .media import Track
 from .party.engine import PartyView
+from .placement import to_fraction
 from .theme import DEFAULT_ACCENT, accent_from_art
 
 CARD_W, CARD_H = 380, 104
@@ -58,6 +59,9 @@ def draw_icon(p: QPainter, action: str, center: QPointF, size: float, color: QCo
 
 
 class Overlay(QWidget):
+    moved = pyqtSignal(float, float)  # dragged to here, as fractions (placement.py)
+    moving_ended = pyqtSignal()  # a game came to the front
+
     def __init__(self, config: Config) -> None:
         super().__init__(
             None,
@@ -80,14 +84,14 @@ class Overlay(QWidget):
         self._party_size = 0
         self._party_problem = ""
         self._game: int | None = None
-        self._previewing = False
+        self._moving = False
+        self._grab: QPoint | None = None  # where on the card it's being held
         self._shown = False
 
         self._fade = QPropertyAnimation(self, b"windowOpacity", self)
         self._fade.setDuration(180)
         self._fade.finished.connect(self._fade_done)
         self._popup_timer = QTimer(self, singleShot=True, timeout=self._refresh)
-        self._preview_timer = QTimer(self, singleShot=True, timeout=self._end_preview)
         self._feedback_timer = QTimer(self, singleShot=True, timeout=self._end_feedback)
         self._tick = QTimer(self, interval=250, timeout=self._on_tick)
         self._tick.start()
@@ -146,20 +150,37 @@ class Overlay(QWidget):
         self._popup()
         self.update()
 
-    def preview(self) -> None:
-        """Show the card for a few seconds even when the game isn't focused."""
-        self._previewing = True
-        self._preview_timer.start(4000)
+    def set_moving(self, on: bool) -> None:
+        """Keep the card on screen, and let the mouse drag it instead of the game."""
+        if on == self._moving:
+            return
+        self._moving, self._grab = on, None
+        self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, not on)  # hides it
+        self._shown = False
+        self.setCursor(Qt.CursorShape.SizeAllCursor)
         self._refresh()
+        self.update()
+
+    def mousePressEvent(self, event) -> None:
+        if self._moving and event.button() == Qt.MouseButton.LeftButton:
+            self._grab = event.position().toPoint()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._grab is None:
+            return
+        room = self._room()
+        corner = event.globalPosition().toPoint() - self._grab - room.topLeft()
+        self.moved.emit(
+            to_fraction(corner.x(), room.width()), to_fraction(corner.y(), room.height())
+        )
+
+    def mouseReleaseEvent(self, _event) -> None:
+        self._grab = None
 
     # Visibility
 
     def _popup(self) -> None:
         self._popup_timer.start(self.config.popup_seconds * 1000)
-        self._refresh()
-
-    def _end_preview(self) -> None:
-        self._previewing = False
         self._refresh()
 
     def _end_feedback(self) -> None:
@@ -168,7 +189,7 @@ class Overlay(QWidget):
         self.update()
 
     def _wanted(self) -> bool:
-        if self._previewing:
+        if self._moving:
             return True
         if self.config.only_in_game and not self._game:
             return False
@@ -195,7 +216,9 @@ class Overlay(QWidget):
             self.hide()
 
     def _on_tick(self) -> None:
-        game = win32.focused_window(self.config.game_window_title)
+        game = win32.game_in_front(self.config.game_window_title)
+        if game and self._moving:
+            self.moving_ended.emit()  # don't catch clicks meant for the game
         if game != self._game:
             self._game = game
             self._place()
@@ -205,8 +228,8 @@ class Overlay(QWidget):
         if self._shown:
             self.update()  # progress bar
 
-    def _place(self) -> None:
-        """Move to the chosen corner of the monitor the game is on."""
+    def _room(self) -> QRect:
+        """Where the card's top-left corner may be, on the monitor the game is on."""
         screen = QGuiApplication.primaryScreen()
         if self._game:
             origin = win32.monitor_origin(self._game)
@@ -215,21 +238,22 @@ class Overlay(QWidget):
                 if (corner.x(), corner.y()) == origin:
                     screen = candidate
         if screen is None:
-            return
+            return QRect()
         area = screen.geometry()
         inset = SCREEN_MARGIN - round(SHADOW * self.config.scale / 100)
-        vertical, horizontal = self.config.position.split("_")
-        x = {
-            "left": area.left() + inset,
-            "center": area.left() + (area.width() - self.width()) // 2,
-            "right": area.left() + area.width() - self.width() - inset,
-        }[horizontal]
-        y = (
-            area.top() + inset
-            if vertical == "top"
-            else area.top() + area.height() - self.height() - inset
+        return QRect(
+            area.left() + inset,
+            area.top() + inset,
+            area.width() - self.width() - 2 * inset,
+            area.height() - self.height() - 2 * inset,
         )
-        self.move(x, y)
+
+    def _place(self) -> None:
+        room = self._room()
+        self.move(
+            room.left() + round(room.width() * self.config.overlay_x),
+            room.top() + round(room.height() * self.config.overlay_y),
+        )
 
     # Drawing
 
@@ -242,6 +266,10 @@ class Overlay(QWidget):
         )
         p.scale(self.config.scale / 100, self.config.scale / 100)
         self.draw(p)
+        if self._moving:
+            p.setPen(QPen(self._accent, 2, Qt.PenStyle.DashLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(QRectF(1, 1, CARD_W - 2, CARD_H - 2), 17, 17)
         p.end()
 
     def draw(self, p: QPainter) -> None:

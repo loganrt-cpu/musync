@@ -1,28 +1,30 @@
-# RL Music Overlay
+# Musync
 
 Skip, go back, and pause/play your music from your controller or keyboard while
-playing Rocket League, with a now-playing card drawn over the game. It is a separate
-Windows app and does not use BakkesMod.
+you play, with a now-playing card drawn over the game, and listen in sync with
+friends on other music services. It works with any full-screen or borderless
+game on Windows, and doesn't modify games.
+
+It was called RL Music Overlay up to version 2.1.
 
 It works with Spotify and any other player that shows up in Windows' media
 controls (Apple Music, browsers, and so on). No login or API key is needed.
 
 ## Install
 
-Download **RL-Music-Overlay-Setup.exe** from the repo's **Releases** page and
+Download **Musync-Setup.exe** from the repo's **Releases** page and
 run it. Nothing else is needed, and it doesn't ask for administrator rights.
 
 The installer isn't signed, so Windows may say it "protected your PC". Check
 that you got it from this repo, then choose **More info > Run anyway**.
 
-In Rocket League, set **Settings > Video > Display Mode** to **Borderless**. In
-exclusive fullscreen the buttons still work, but Windows can't draw the overlay
-over the game.
+Set your game's display mode to **Borderless**. In exclusive fullscreen the
+buttons still work, but Windows may not draw the overlay over the game.
 
 New versions download in the background and install the next time the app
 starts, or when you click **Restart to update**. Turn this off on the Controls
 page. The app asks GitHub for new versions, so GitHub sees your IP address.
-Settings are kept in `%APPDATA%\RL Music Overlay`.
+Settings are kept in `%APPDATA%\Musync`.
 
 ## Run from source
 
@@ -30,16 +32,14 @@ Settings are kept in `%APPDATA%\RL Music Overlay`.
 2. Double-click `run.bat`. The first run installs what it needs.
    To share the app, leave out `.venv`, `config.json` and `spotify_token.bin`;
    they belong to your PC.
-3. In Rocket League, set **Settings > Video > Display Mode** to **Borderless**.
-   In exclusive fullscreen the buttons still work, but Windows can't draw the
-   overlay over the game.
+3. Set your game's display mode to **Borderless**.
 
 To run it by hand instead:
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m rl_music_overlay
+.\.venv\Scripts\python.exe -m musync
 ```
 
 Closing the app window leaves the app in the system tray. Right-click the
@@ -61,15 +61,16 @@ one device if you like. Triggers, the D-pad, paddles (where the controller
 reports them) and mouse side buttons all work.
 
 **The game also receives these presses.** The app only listens; it can't hide
-input from Rocket League. Pick binds that do nothing important in your own
+input from the game. Pick binds that do nothing important in your own
 in-game settings.
 
 **Keyboard binds are ignored while you type** in a text box in another program,
-in this app, or in Rocket League's chat. Controller binds keep working. The
-game's chat is invisible to Windows, so the app goes by the default chat keys:
-T, Y or U opens it, Enter or Esc closes it, and after 30 seconds the binds
-work again regardless. With other chat keys, use function keys or combinations
-as binds. In terminals, which are all text, keyboard binds never fire.
+in this app, or in the chat of a game it knows. Controller binds keep working.
+Game chats are invisible to Windows, so the app goes by the default chat keys of
+Rocket League, Minecraft, Counter-Strike 2, Roblox, League of Legends, VALORANT,
+Overwatch and Dota 2, and after 30 seconds the binds work again regardless. In
+other games, or with other chat keys, use function keys or combinations as
+binds. In terminals, which are all text, keyboard binds never fire.
 
 The app doesn't record your typing: it only asks Windows about the keys you
 have bound and the chat keys above, plus all keys while you are recording a new
@@ -174,24 +175,27 @@ Everything is on the Controls, Overlay and Connections pages, and saved to
 - **Show**: pop up on a song change or button press, or stay visible.
 - **Preferred music app**: type part of a player's name, such as `spotify`, if another
   app (a browser tab, for example) keeps taking over the controls.
-- **Only in Rocket League**: turn off to use the controls
-  anywhere.
+- **Only in games**: a game is any window that fills the screen without a title
+  bar, except browsers. Turn this off to use the controls anywhere.
+- **Game in a window**: type how a windowed game's title starts to count it too.
+- **Position**: drag the card in the preview, or click **Move on my screen** and
+  drag the real one. It snaps to edges and the middle.
 - **Ignore keyboard binds while typing**: see [Controls](#controls).
 - **Previous always goes back**: most players restart the current song when
   you press previous a few seconds in. With this on, the app presses it again.
 
 ## Anti-cheat
 
-Rocket League uses Easy Anti-Cheat for online play. This app doesn't inject
-into, hook, or read the memory of the game, and never opens its process. It
+Many online games use anti-cheat software. This app doesn't inject into, hook,
+or read the memory of any game, and never opens its process. It
 uses a normal always-on-top window, reads the controller, bound keys and chat keys, reads the
-focused window's title, and sends commands to your music player. It is not
-endorsed by Psyonix or Epic, and nobody but them can guarantee how their
-anti-cheat treats any third-party program.
+focused window's title, type and size, and sends commands to your music player. It is not
+endorsed by any game's makers, and nobody but them can guarantee how their
+anti-cheat treats a third-party program.
 
 ## Troubleshooting
 
-- **Overlay doesn't show in game**: use Borderless, then click **Show on
+- **Overlay doesn't show in game**: use Borderless, then click **Move on
   my screen** on the Overlay page to check that it draws at all.
 - **No controller found**: check that Windows sees it. If a PlayStation pad is
   managed by Steam or DS4Windows, it may appear as an Xbox controller, which is
@@ -202,7 +206,7 @@ anti-cheat treats any third-party program.
 
 ## Development
 
-To release a new version, raise `__version__` in `rl_music_overlay/__init__.py`
+To release a new version, raise `__version__` in `musync/__init__.py`
 and push to `main`. GitHub Actions tests it, builds the installer, tries
 installing, updating and removing it, and publishes it. Installed copies pick
 it up within about six hours. `packaging/build.ps1` builds it on your own PC,
@@ -221,6 +225,7 @@ if Inno Setup 6 is installed.
 | `overlay.py`         | The now-playing card (PyQt6)                 |
 | `updates.py`         | Downloads and installs new versions          |
 | `paths.py`           | Where settings and app files are             |
+| `placement.py`       | Overlay positions and snapping               |
 | `theme.py`           | Look shared by the overlay and the app        |
 | `typing_guard.py`    | Notices typing, so keyboard binds stay quiet |
 | `main_window.py`     | The app's window and sidebar (PyQt6)         |
@@ -231,7 +236,7 @@ if Inno Setup 6 is installed.
 | `party_panel.py`     | The Party page (PyQt6)                       |
 | `app.py`             | Wires it all together                        |
 
-Parties live in `rl_music_overlay/party/`:
+Parties live in `musync/party/`:
 
 | File           | Purpose                                                  |
 | -------------- | -------------------------------------------------------- |

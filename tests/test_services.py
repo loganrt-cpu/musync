@@ -9,11 +9,11 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
-from rl_music_overlay.party.browser import EXTENSION_ORIGIN, BrowserBridge, BrowserPlayer
-from rl_music_overlay.party.engine import PositionGuess
-from rl_music_overlay.party.follower import PlayerError
-from rl_music_overlay.party.matching import Song
-from rl_music_overlay.party.spotify import SpotifyAccount, SpotifyPlayer
+from musync.party.browser import EXTENSION_ORIGIN, BrowserBridge, BrowserPlayer
+from musync.party.engine import PositionGuess
+from musync.party.follower import PlayerError
+from musync.party.matching import Song
+from musync.party.spotify import SpotifyAccount, SpotifyPlayer
 
 EXTENSION = Path(__file__).parent.parent / "browser_extension"
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, QSize, QSizeF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QFont,
@@ -49,6 +49,7 @@ from .party.browser import SITES
 from .party.engine import PartyView
 from .party.spotify import REDIRECT_URI
 from .paths import EXTENSION_DIR
+from .placement import PRESETS, preset_at, to_fraction
 from .theme import Card, Dropdown, Hero, SettingRow, Slider, Switch, divider, set_property
 
 RECORD_TIMEOUT_MS = 8000
@@ -253,7 +254,7 @@ class HomePage(Page):
     open_page = pyqtSignal(str)
 
     def __init__(self, config: Config) -> None:
-        super().__init__(config, "Home", "Your music, ready for kickoff.")
+        super().__init__(config, "Home", "Your music, without leaving the game.")
         hero = Hero()
         box = QVBoxLayout(hero)
         box.setContentsMargins(24, 24, 24, 24)
@@ -349,7 +350,7 @@ class ControlsPage(Page):
     keyboard_capture = pyqtSignal(bool)  # on while a keyboard bind is recorded
 
     def __init__(self, config: Config) -> None:
-        super().__init__(config, "Controls", "Control your music without leaving the pitch.")
+        super().__init__(config, "Controls", "Skip, go back and pause from your controller or keyboard.")
         self.playstation: bool | None = None
         self._pressed: frozenset[str] = frozenset()
         self._recorder: ChordRecorder | None = None
@@ -366,18 +367,28 @@ class ControlsPage(Page):
         player.editingFinished.connect(
             lambda: self.set_option("preferred_player", player.text().strip())
         )
+        windowed = QLineEdit(config.game_window_title, placeholderText="None")
+        windowed.setFixedWidth(250)
+        windowed.editingFinished.connect(
+            lambda: self.set_option("game_window_title", windowed.text().strip())
+        )
         self.body.addWidget(
             settings_card(
                 "Behavior",
                 [
                     self.switch(
-                        "Only in Rocket League",
-                        "Ignore every bind unless the game is in front.",
+                        "Only in games",
+                        "Works in any full-screen or borderless game. Turn off to use binds anywhere.",
                         "only_in_game",
+                    ),
+                    SettingRow(
+                        "Game in a window",
+                        "To count a windowed game too, type how its window title starts.",
+                        windowed,
                     ),
                     self.switch(
                         "Ignore keyboard binds while typing",
-                        "In text boxes and in Rocket League's chat.",
+                        "In text boxes, and in the chat of games Musync knows.",
                         "ignore_while_typing",
                     ),
                     self.switch(
@@ -520,7 +531,7 @@ class ControlsPage(Page):
     def _default_message(self) -> None:
         self._message.setText(
             "Click a bind to change it, or press one now to test it: it lights up green. "
-            "Rocket League receives these presses too, so pick ones it doesn't use."
+            "Your game receives these presses too, so pick ones it doesn't use."
         )
 
     def _mark(self, slot: tuple[str, str], state: str) -> None:
@@ -535,102 +546,167 @@ class ControlsPage(Page):
 
 
 class ScreenPreview(QWidget):
-    """The real overlay on a stylised arena, enlarged so it can be read."""
+    """The real overlay over a stand-in game. Drag it, or use the arrow keys."""
 
-    ZOOM = 1.55
+    ZOOM = 1.55  # enlarged so it can be read
+    MARGIN = 6.0
+    moved = pyqtSignal(float, float)  # fractions, see placement.py
 
     def __init__(self, config: Config) -> None:
         super().__init__()
         self._config = config
+        self._grab: QPointF | None = None
         self.draw_overlay: Callable[[QPainter], None] | None = None
-        self.setFixedHeight(320)
+        self.setFixedHeight(340)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName("Overlay position. Drag the card or use the arrow keys.")
+
+    def _factor(self) -> float:
+        return 0.5 * self.ZOOM * self._config.scale / 100
+
+    def _room(self) -> QSizeF:
+        factor = self._factor()
+        return QSizeF(
+            max(1.0, self.width() - 408 * factor - 2 * self.MARGIN),
+            max(1.0, self.height() - 132 * factor - 2 * self.MARGIN),
+        )
+
+    def card(self) -> QRectF:
+        room, factor = self._room(), self._factor()
+        return QRectF(
+            self.MARGIN + room.width() * self._config.overlay_x,
+            self.MARGIN + room.height() * self._config.overlay_y,
+            408 * factor,
+            132 * factor,
+        )
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.card().contains(event.position()):
+            self._grab = event.position() - self.card().topLeft()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            self.update()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._grab is None:
+            over = self.card().contains(event.position())
+            self.setCursor(Qt.CursorShape.OpenHandCursor if over else Qt.CursorShape.ArrowCursor)
+            return
+        corner, room = event.position() - self._grab, self._room()
+        self.moved.emit(
+            to_fraction(corner.x() - self.MARGIN, room.width()),
+            to_fraction(corner.y() - self.MARGIN, room.height()),
+        )
+
+    def mouseReleaseEvent(self, _event) -> None:
+        if self._grab is not None:
+            self._grab = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            self.update()
+
+    def keyPressEvent(self, event) -> None:
+        step = {
+            Qt.Key.Key_Left: (-0.05, 0), Qt.Key.Key_Right: (0.05, 0),
+            Qt.Key.Key_Up: (0, -0.05), Qt.Key.Key_Down: (0, 0.05),
+        }.get(event.key())  # fmt: skip
+        if step is None:
+            super().keyPressEvent(event)
+            return
+        x, y = self._config.overlay_x + step[0], self._config.overlay_y + step[1]
+        self.moved.emit(to_fraction(x, 1), to_fraction(y, 1))
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHints(
             QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
         )
-        screen = QRectF(self.rect())
+        screen, accent = QRectF(self.rect()), theme.accent_of(self)
         clip = QPainterPath()
         clip.addRoundedRect(screen, 10, 10)
         p.setClipPath(clip)
-        self._paint_arena(p, screen)
-        p.setFont(theme.font(11))
-        p.setPen(QColor(255, 255, 255, 110))
-        p.drawText(screen.adjusted(0, 0, 0, -8), self._caption_side(), "Preview, enlarged")
+        self._paint_scene(p, screen)
+        x, y = self._config.overlay_x, self._config.overlay_y
+        if self._grab is not None:  # show what it has snapped to
+            p.setPen(QPen(theme.faded(accent, 200), 1.5, Qt.PenStyle.DashLine))
+            card = self.card()
+            if x in (0.0, 0.5, 1.0):
+                at = {0.0: card.left() + 11, 0.5: card.center().x(), 1.0: card.right() - 11}[x]
+                p.drawLine(QPointF(at, 0), QPointF(at, screen.height()))
+            if y in (0.0, 0.5, 1.0):
+                at = {0.0: card.top() + 11, 0.5: card.center().y(), 1.0: card.bottom() - 11}[y]
+                p.drawLine(QPointF(0, at), QPointF(screen.width(), at))
+        else:
+            p.setFont(theme.font(12))
+            p.setPen(QColor(255, 255, 255, 150))
+            low = y > 0.75 and 0.2 < x < 0.8  # the card is where the hint would be
+            edge = Qt.AlignmentFlag.AlignTop if low else Qt.AlignmentFlag.AlignBottom
+            p.drawText(
+                screen.adjusted(0, 10, 0, -10),
+                Qt.AlignmentFlag.AlignHCenter | edge,
+                "Drag the card to move it",
+            )
+        if self.hasFocus():
+            p.setPen(QPen(theme.faded(accent, 160), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(screen.adjusted(1, 1, -1, -1), 10, 10)
         if self.draw_overlay is None:
             return
-        factor = 0.5 * self.ZOOM * self._config.scale / 100
-        w, h, margin = 408 * factor, 132 * factor, 6.0
-        vertical, horizontal = self._config.position.split("_")
-        x = {
-            "left": margin,
-            "center": (screen.width() - w) / 2,
-            "right": screen.width() - w - margin,
-        }[horizontal]
-        p.translate(x, margin if vertical == "top" else screen.height() - h - margin)
-        p.scale(factor, factor)
+        p.translate(self.card().topLeft())
+        p.scale(self._factor(), self._factor())
         p.setOpacity(self._config.opacity / 100)
         self.draw_overlay(p)
 
-    def _caption_side(self) -> Qt.AlignmentFlag:
-        """Bottom middle, or the top when the overlay is down there."""
-        bottom = self._config.position == "bottom_center"
-        edge = Qt.AlignmentFlag.AlignTop if bottom else Qt.AlignmentFlag.AlignBottom
-        return Qt.AlignmentFlag.AlignHCenter | edge
-
     @staticmethod
-    def _paint_arena(p: QPainter, screen: QRectF) -> None:
+    def _paint_scene(p: QPainter, screen: QRectF) -> None:
+        """Mountains at dusk: could be any game."""
         width, height = screen.width(), screen.height()
-        horizon, middle = height * 0.5, width / 2
-        sky = QLinearGradient(0, 0, 0, horizon)
-        sky.setColorAt(0, QColor("#0b1020"))
-        sky.setColorAt(1, QColor("#25365f"))
+        sky = QLinearGradient(0, 0, 0, height * 0.8)
+        for at, color in ((0, "#17133a"), (0.55, "#5b2f78"), (1, "#e2728a")):
+            sky.setColorAt(at, QColor(color))
         p.fillRect(screen, sky)
-        floor = QLinearGradient(0, horizon, 0, height)
-        floor.setColorAt(0, QColor("#1b2a4a"))
-        floor.setColorAt(1, QColor("#0a0f1c"))
-        p.fillRect(QRectF(0, horizon, width, height - horizon), floor)
-        # Stadium lights, blue on one side and orange on the other
-        for x, color in ((0.0, QColor("#2f8bff")), (width, QColor("#ff8a3d"))):
-            glow = QRadialGradient(QPointF(x, horizon), width * 0.42)
-            glow.setColorAt(0, theme.faded(color, 110))
-            glow.setColorAt(1, theme.faded(color, 0))
-            p.fillRect(screen, glow)
-        p.setPen(QPen(QColor(255, 255, 255, 26), 1))
-        for i in range(-14, 15):  # pitch lines running to the horizon
-            p.drawLine(QPointF(middle + i * width * 0.035, horizon), QPointF(middle + i * width * 0.16, height))
-        for step in (0.05, 0.13, 0.26, 0.46, 0.75):
-            y = horizon + (height - horizon) * step
-            p.drawLine(QPointF(0, y), QPointF(width, y))
-        goal = QRectF(middle - 62, horizon - 44, 124, 44)
-        p.setBrush(QColor(255, 255, 255, 14))
-        p.setPen(QPen(QColor(255, 255, 255, 120), 2))
-        p.drawRoundedRect(goal, 5, 5)
-        ball = QRadialGradient(QPointF(middle - 7, height * 0.66 - 9), 34)
-        ball.setColorAt(0, QColor("#e8edf7"))
-        ball.setColorAt(1, QColor("#4b556b"))
+        sun = QPointF(width * 0.5, height * 0.6)
+        glow = QRadialGradient(sun, height * 0.55)
+        glow.setColorAt(0, QColor(255, 206, 150, 150))
+        glow.setColorAt(1, QColor(255, 206, 150, 0))
+        p.fillRect(screen, glow)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, 90))
-        p.drawEllipse(QPointF(middle, height * 0.66 + 25), 24, 5)
-        p.setBrush(ball)
-        p.drawEllipse(QPointF(middle, height * 0.66), 22, 22)
+        p.setBrush(QColor("#ffe0b0"))
+        p.drawEllipse(sun, 30, 30)
+        for color, peaks in (
+            ("#54305f", (0.62, 0.42, 0.6, 0.5, 0.68, 0.46, 0.63, 0.4, 0.58)),
+            ("#33214b", (0.6, 0.72, 0.58, 0.76, 0.8, 0.74, 0.6, 0.7, 0.55)),
+            ("#1a1430", (0.86, 0.8, 0.88, 0.84, 0.9, 0.85, 0.8, 0.86, 0.78)),
+        ):
+            ridge = QPainterPath(QPointF(0, height))
+            for n, peak in enumerate(peaks):
+                ridge.lineTo(width * n / (len(peaks) - 1), height * peak)
+            ridge.lineTo(width, height)
+            p.setBrush(QColor(color))
+            p.drawPath(ridge)
 
 
 class OverlayPage(Page):
-    preview_requested = pyqtSignal()
+    moving_changed = pyqtSignal(bool)  # drag the real card on the screen
 
     def __init__(self, config: Config) -> None:
         super().__init__(config, "Overlay", "How your music appears over the game.")
-        show = QPushButton(icons.icon("eye"), " Show on my screen")
-        show.clicked.connect(self.preview_requested)
-        self.header.addWidget(show, 0, Qt.AlignmentFlag.AlignBottom)
+        self._place = QPushButton(icons.icon("move"), " Move on my screen", checkable=True)
+        self._place.setToolTip("Shows the real card, so you can drag it to the exact spot")
+        self._place.toggled.connect(self._on_moving)
+        self.header.addWidget(self._place, 0, Qt.AlignmentFlag.AlignBottom)
         card = Card()
         box = QVBoxLayout(card)
         box.setContentsMargins(16, 16, 16, 16)
         self.preview = ScreenPreview(config)
+        self.preview.moved.connect(self.move_to)
         box.addWidget(self.preview)
         self.body.addWidget(card)
+        self._spots = Dropdown()
+        self._spots.setFixedWidth(250)
+        for key, label in POSITIONS.items():
+            self._spots.addItem(label, key)
+        self._spots.addItem("Custom", None)
+        self._spots.activated.connect(self._pick_spot)
         self.body.addWidget(
             settings_card(
                 "Appearance",
@@ -645,9 +721,7 @@ class OverlayPage(Page):
                         "How long it stays when something changes.",
                         self.slider("Pop-up time", "popup_seconds", 1, 30, " s", 1),
                     ),
-                    SettingRow(
-                        "Position", "Where it sits on the screen.", self.combo(POSITIONS, "position")
-                    ),
+                    SettingRow("Position", "Pick a spot, or drag the card above.", self._spots),
                     SettingRow(
                         "Size", "Relative to a 1080p screen.", self.slider("Size", "scale", 60, 200)
                     ),
@@ -662,6 +736,33 @@ class OverlayPage(Page):
         assert set(MODES) == {"popup", "always"}
         self.config_changed.connect(self.preview.update)
         self.body.addStretch(1)
+        self._show_spot()
+
+    def move_to(self, x: float, y: float) -> None:
+        if (x, y) != (self.config.overlay_x, self.config.overlay_y):
+            self.config.overlay_x, self.config.overlay_y = x, y
+            self.config_changed.emit()
+        self._show_spot()
+
+    def _pick_spot(self, _index: int) -> None:
+        spot = self._spots.currentData()
+        self.move_to(*(PRESETS[spot] if spot else (self.config.overlay_x, self.config.overlay_y)))
+
+    def _show_spot(self) -> None:
+        spot = preset_at(self.config.overlay_x, self.config.overlay_y)
+        self._spots.setCurrentIndex(self._spots.findData(spot) if spot else len(POSITIONS))
+
+    def _on_moving(self, on: bool) -> None:
+        self._place.setText(" Done" if on else " Move on my screen")
+        self._place.setIcon(icons.icon("check" if on else "move"))
+        self.moving_changed.emit(on)
+
+    def stop_moving(self) -> None:
+        self._place.setChecked(False)
+
+    def hideEvent(self, event) -> None:
+        self.stop_moving()
+        super().hideEvent(event)
 
     def set_track(self, _track: Track | None, _cover: QPixmap | None) -> None:
         if self.isVisible():

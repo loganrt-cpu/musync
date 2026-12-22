@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-DEFAULT_ACCENT = QColor("#3aa0ff")
+DEFAULT_ACCENT = QColor("#9a7bff")
 WINDOW = QColor("#0e1016")
 SIDEBAR = QColor("#0a0c11")
 CARD_TOP = QColor(24, 28, 40)

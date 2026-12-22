@@ -1,9 +1,10 @@
 import hashlib
 import io
+from pathlib import Path
 
 import pytest
 
-from rl_music_overlay import __version__, updates
+from musync import __version__, updates
 
 DATA = b"new version"
 SHA = hashlib.sha256(DATA).hexdigest()
@@ -13,6 +14,13 @@ URL = f"https://github.com/someone/app/releases/download/v99.0.0/{updates.ASSET}
 def release(**changes):
     asset = {"name": updates.ASSET, "browser_download_url": URL, "digest": f"sha256:{SHA}"}
     return {"tag_name": "v99.0.0", "assets": [asset | changes.pop("asset", {})], **changes}
+
+
+def test_older_copies_can_still_update():
+    """2.1 looks for the installer under the app's old name."""
+    workflow = (Path(__file__).parent.parent / ".github/workflows/release.yml").read_text()
+    publish = next(line for line in workflow.splitlines() if "gh release create" in line)
+    assert "RL-Music-Overlay-Setup.exe" in publish and updates.ASSET in publish
 
 
 def test_versions_compare_as_numbers():

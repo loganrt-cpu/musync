@@ -1,7 +1,9 @@
 ; Inno Setup script. Run it through build.ps1, which passes AppVersion.
 
-#define AppName "RL Music Overlay"
+#define AppName "Musync"
 #define AppExe AppName + ".exe"
+; What it was called up to 2.1. Those copies update into this one.
+#define OldName "RL Music Overlay"
 
 [Setup]
 ; Identifies the app to Windows. Never change it, or updates install twice.
@@ -20,7 +22,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 OutputDir=..\dist
-OutputBaseFilename=RL-Music-Overlay-Setup
+OutputBaseFilename=Musync-Setup
 SetupIconFile=..\build\app.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
@@ -36,6 +38,10 @@ Name: startup; Description: "Start with Windows, in the background"; Flags: unch
 [InstallDelete]
 ; Files of an older version must not linger. Settings are kept elsewhere.
 Type: filesandordirs; Name: "{app}\_internal"
+Type: files; Name: "{app}\{#OldName}.exe"
+Type: files; Name: "{autoprograms}\{#OldName}.lnk"
+Type: files; Name: "{autodesktop}\{#OldName}.lnk"
+Type: files; Name: "{userstartup}\{#OldName}.lnk"
 
 [Files]
 Source: "..\build\dist\{#AppName}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -62,13 +68,11 @@ end;
 
 { Windows won't open a running program for writing, so this tells when the
   old copy has really gone. }
-function ProgramIsFree: Boolean;
+function ProgramIsFree(Name: String): Boolean;
 var
-  Name: String;
   Stream: TFileStream;
 begin
   Result := True;
-  Name := ExpandConstant('{app}\{#AppExe}');
   if not FileExists(Name) then
     exit;
   try
@@ -80,18 +84,24 @@ begin
 end;
 
 { Asks more than once: a copy that is still starting can't hear the first. }
-function CloseRunningCopy: Boolean;
+function CloseProgram(Name: String): Boolean;
 var
   Tries, Code: Integer;
 begin
   for Tries := 1 to 30 do
   begin
-    Result := ProgramIsFree;
+    Result := ProgramIsFree(Name);
     if Result then
       exit;
-    Exec(ExpandConstant('{app}\{#AppExe}'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Exec(Name, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
     Sleep(250);
   end;
+end;
+
+function CloseRunningCopy: Boolean;
+begin
+  Result := CloseProgram(ExpandConstant('{app}\{#AppExe}'))
+    and CloseProgram(ExpandConstant('{app}\{#OldName}.exe'));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -102,22 +112,25 @@ begin
     Result := '{#AppName} is still running. Right-click its tray icon, choose Quit, then try again.';
 end;
 
+{ Only the files the app makes. }
+procedure RemoveSettings(Data: String);
+begin
+  DeleteFile(Data + '\config.json');
+  DeleteFile(Data + '\config.broken.json');
+  DeleteFile(Data + '\spotify_token.bin');
+  DeleteFile(Data + '\log.txt');
+  DelTree(Data + '\updates', True, True, True);
+  RemoveDir(Data);
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
-var
-  Data: String;
 begin
   if Step = usUninstall then
     CloseRunningCopy;
-  Data := ExpandConstant('{userappdata}\{#AppName}');
-  if (Step = usPostUninstall) and DirExists(Data) and not UninstallSilent then
+  if (Step = usPostUninstall) and DirExists(ExpandConstant('{userappdata}\{#AppName}')) and not UninstallSilent then
     if MsgBox('Also remove your settings and Spotify sign-in?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
     begin
-      { Only the files the app makes. }
-      DeleteFile(Data + '\config.json');
-      DeleteFile(Data + '\config.broken.json');
-      DeleteFile(Data + '\spotify_token.bin');
-      DeleteFile(Data + '\log.txt');
-      DelTree(Data + '\updates', True, True, True);
-      RemoveDir(Data);
+      RemoveSettings(ExpandConstant('{userappdata}\{#AppName}'));
+      RemoveSettings(ExpandConstant('{userappdata}\{#OldName}'));
     end;
 end;

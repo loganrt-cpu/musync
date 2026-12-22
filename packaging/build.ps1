@@ -1,4 +1,4 @@
-# Builds dist\RL-Music-Overlay-Setup.exe. Needs Inno Setup 6 (jrsoftware.org).
+# Builds dist\Musync-Setup.exe. Needs Inno Setup 6 (jrsoftware.org).
 # -AppOnly stops after the standalone app in build\dist.
 param([switch]$AppOnly)
 $ErrorActionPreference = 'Stop'
@@ -18,9 +18,9 @@ Invoke-Step 'Icon' $python 'packaging\make_icon.py build\app.ico'
 Invoke-Step 'App' $python '-m PyInstaller --noconfirm --clean --log-level WARN --distpath build\dist --workpath build\work packaging\app.spec'
 
 # The extension sits next to the program, where a browser can load it from.
-$app = "$root\build\dist\RL Music Overlay"
+$app = "$root\build\dist\Musync"
 Copy-Item "$root\browser_extension" $app -Recurse -Force
-Invoke-Step 'Self-test' "$app\RL Music Overlay.exe" '--self-test build\self-test.txt'
+Invoke-Step 'Self-test' "$app\Musync.exe" '--self-test build\self-test.txt'
 Get-Content "$root\build\self-test.txt"
 Remove-Item "$app\browser_extension" -Recurse -Force  # the installer adds it itself
 if ($AppOnly) { return }
@@ -28,6 +28,6 @@ if ($AppOnly) { return }
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 is not installed. Get it from jrsoftware.org.' }
-$version = [regex]::Match((Get-Content "$root\rl_music_overlay\__init__.py" -Raw), '__version__ = "(.+?)"').Groups[1].Value
+$version = [regex]::Match((Get-Content "$root\musync\__init__.py" -Raw), '__version__ = "(.+?)"').Groups[1].Value
 Invoke-Step 'Installer' $iscc "/Qp /DAppVersion=$version packaging\installer.iss"
-Get-Item "$root\dist\RL-Music-Overlay-Setup.exe" | Select-Object Name, @{n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }
+Get-Item "$root\dist\Musync-Setup.exe" | Select-Object Name, @{n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }

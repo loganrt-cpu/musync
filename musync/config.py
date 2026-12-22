@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .chords import BUTTONS, KEYS
 from .paths import DATA_DIR
+from .placement import PRESETS
 
 CONFIG_PATH = DATA_DIR / "config.json"
 
@@ -19,7 +20,7 @@ ACTIONS = {
     "clear": "Clear song",  # no default bind
 }
 
-POSITIONS = {
+POSITIONS = {  # see placement.py for where they are
     "top_left": "Top left",
     "top_center": "Top center",
     "top_right": "Top right",
@@ -63,7 +64,8 @@ class Config:
     keyboard_bindings: dict[str, list[str]] = field(default_factory=default_keyboard_bindings)
     mode: str = "popup"
     popup_seconds: int = 4
-    position: str = "top_right"
+    overlay_x: float = 1.0  # 0 is the left edge of the screen, 1 the right
+    overlay_y: float = 0.0  # 0 is the top, 1 the bottom
     opacity: int = 95  # percent
     scale: int = 100  # percent
     only_in_game: bool = True
@@ -75,8 +77,9 @@ class Config:
     # Players restart the current song if you press "previous" a few seconds
     # in. When true we press it a second time so you really go back.
     force_previous: bool = True
-    # The game counts as focused when its window title starts with this.
-    game_window_title: str = "Rocket League"
+    # Full-screen games are recognised by themselves. This is for one played in
+    # a window: how its title starts.
+    game_window_title: str = ""
 
     # Parties
     party_name: str = ""
@@ -105,7 +108,6 @@ class Config:
 
         for name, choices in (
             ("mode", MODES),
-            ("position", POSITIONS),
             ("party_service", PARTY_SERVICES),
         ):
             value = raw.get(name)
@@ -125,13 +127,19 @@ class Config:
         ):  # fmt: skip
             if isinstance(raw.get(name), bool):
                 setattr(cfg, name, raw[name])
-        for name in ("preferred_player", "party_name", "spotify_client_id"):
+        old = raw.get("position")  # a corner's name, up to version 2.1
+        if isinstance(old, str) and old in PRESETS:
+            cfg.overlay_x, cfg.overlay_y = PRESETS[old]
+        for name in ("overlay_x", "overlay_y"):
+            value = raw.get(name)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+                setattr(cfg, name, min(1.0, max(0.0, float(value))))
+        for name in ("preferred_player", "party_name", "spotify_client_id", "game_window_title"):
             if isinstance(raw.get(name), str):
                 setattr(cfg, name, raw[name].strip())
-        for name in ("game_window_title", "party_broker"):
-            value = raw.get(name)
-            if isinstance(value, str) and value.strip():
-                setattr(cfg, name, value.strip())
+        broker = raw.get("party_broker")
+        if isinstance(broker, str) and broker.strip():
+            cfg.party_broker = broker.strip()
         return cfg
 
     @classmethod

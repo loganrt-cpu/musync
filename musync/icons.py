@@ -4,8 +4,17 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from PyQt6.QtCore import QByteArray, QRectF, Qt
-from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QLinearGradient, QPainter, QPixmap
+from PyQt6.QtCore import QByteArray, QPointF, QRectF, Qt
+from PyQt6.QtGui import (
+    QColor,
+    QGuiApplication,
+    QIcon,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 from PyQt6.QtSvg import QSvgRenderer
 
 # 24 x 24, drawn as 1.8 px lines.
@@ -27,6 +36,7 @@ _LINES = {
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "leave": '<path d="M9.5 3.5h-5a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h5M15 8l4.5 4-4.5 4M19 12H9.5"/>',
     "music": '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+    "move": '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
     "eye": '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/>'
     '<circle cx="12" cy="12" r="2.8"/>',
 }
@@ -60,21 +70,40 @@ def icon(name: str, color: QColor | str = "#ffffff", size: int = 18) -> QIcon:
 
 
 def app_pixmap(size: int) -> QPixmap:
-    """The app's logo: an equalizer on a blue tile."""
+    """The app's logo: an "m" that is also two notes joined together, in sync."""
     result = QPixmap(size, size)
     result.fill(Qt.GlobalColor.transparent)
     p = QPainter(result)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.scale(size / 64, size / 64)
+    fill = QLinearGradient(6, 2, 58, 62)
+    for at, color in ((0, "#6d3bff"), (0.55, "#e63fa8"), (1, "#ff9a4d")):
+        fill.setColorAt(at, QColor(color))
     p.setPen(Qt.PenStyle.NoPen)
-    fill = QLinearGradient(0, 0, 64, 64)
-    fill.setColorAt(0, QColor("#4db2ff"))
-    fill.setColorAt(1, QColor("#1456d8"))
     p.setBrush(fill)
-    p.drawRoundedRect(QRectF(2, 2, 60, 60), 16, 16)
-    p.setBrush(QColor("white"))
-    for x, height in ((14, 16), (24, 32), (34, 22), (44, 12)):
-        p.drawRoundedRect(QRectF(x, 32 - height / 2, 6, height), 3, 3)
+    p.drawRoundedRect(QRectF(1, 1, 62, 62), 17, 17)
+
+    white = QColor("white")
+    m = QPainterPath(QPointF(20, 45))
+    m.lineTo(20, 25.5)
+    m.arcTo(QRectF(20, 17, 14, 17), 180, -180)
+    m.lineTo(34, 37)
+    m.moveTo(34, 25.5)
+    m.arcTo(QRectF(34, 17, 14, 17), 180, -180)
+    m.lineTo(48, 45)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(
+        QPen(white, 5.5, cap=Qt.PenCapStyle.RoundCap, join=Qt.PenJoinStyle.RoundJoin)
+    )
+    p.drawPath(m)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(white)
+    for x in (16, 44):  # the heads of the notes
+        p.save()
+        p.translate(x, 45.5)
+        p.rotate(-20)
+        p.drawEllipse(QPointF(0, 0), 7.2, 5.8)
+        p.restore()
     p.end()
     return result
 

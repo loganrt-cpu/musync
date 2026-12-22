@@ -3,8 +3,8 @@
 Other programs: Windows' accessibility interfaces say whether the focused
 control is an editable text field. Its contents are never requested.
 
-Rocket League draws its own chat, which Windows can't see, and we never query
-the game. ChatTracker follows the game's default chat keys instead.
+Games draw their own chat, which Windows can't see, and we never query a game.
+For the games in GAME_CHATS, ChatTracker follows the default chat keys instead.
 """
 
 from __future__ import annotations
@@ -18,11 +18,23 @@ import traceback
 from collections.abc import Callable
 from ctypes import wintypes
 
-from .win32 import user32
+from .win32 import foreground_title, user32
 
-CHAT_OPEN = frozenset({0x54, 0x59, 0x55})  # T, Y, U: match, team and party chat
-CHAT_CLOSE = frozenset({0x0D, 0x1B})  # Enter, Esc
-CHAT_KEYS = CHAT_OPEN | CHAT_CLOSE
+T, Y, U, SLASH, ENTER, ESC = 0x54, 0x59, 0x55, 0xBF, 0x0D, 0x1B
+# How a game's window title starts, and the keys that open its chat by default.
+# Guessing for other games would block binds whenever T or Enter does something else.
+GAME_CHATS = {
+    "rocket league": {T, Y, U},
+    "minecraft": {T, SLASH},
+    "counter-strike 2": {Y, U},
+    "roblox": {SLASH},
+    "league of legends": {ENTER},
+    "valorant": {ENTER},
+    "overwatch": {ENTER},
+    "dota 2": {ENTER},
+}
+CHAT_CLOSE = {ENTER, ESC}
+CHAT_KEYS = frozenset({T, Y, U, SLASH, ENTER, ESC})
 CHAT_SECONDS = 30.0  # in case the chat never opened, or closed some other way
 
 ANSWER_SECONDS = 1.0
@@ -31,12 +43,14 @@ TERMINALS = {"CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass", "mintty"}
 
 
 class ChatTracker:
-    """Guesses whether Rocket League's chat box is open."""
+    """Guesses whether the chat box of the game in front is open."""
 
     def __init__(
-        self, game_focused: Callable[[], bool], clock: Callable[[], float] = time.monotonic
+        self,
+        title: Callable[[], str] = foreground_title,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._game_focused = game_focused
+        self._title = title
         self._clock = clock
         self._down: frozenset[int] = frozenset()
         self._opened: float | None = None
@@ -47,11 +61,16 @@ class ChatTracker:
 
     def update(self, down: frozenset[int]) -> None:
         new, self._down = down - self._down, down
-        if not new or not self._game_focused():
+        if not new:
             return
-        if new & CHAT_CLOSE:
-            self._opened = None
-        elif new & CHAT_OPEN and not self.open:
+        title = self._title().lower()
+        keys = next((keys for game, keys in GAME_CHATS.items() if title.startswith(game)), None)
+        if keys is None:
+            return
+        if self.open:
+            if new & CHAT_CLOSE:
+                self._opened = None
+        elif new & keys:
             self._opened = self._clock()
 
 
@@ -90,10 +109,7 @@ class GUITHREADINFO(ctypes.Structure):
     ]
 
 
-user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
-user32.GetWindowThreadProcessId.restype = wintypes.DWORD
 user32.GetGUIThreadInfo.argtypes = (wintypes.DWORD, ctypes.POINTER(GUITHREADINFO))
-user32.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
 
 RELEASE = 2
 GET_FOCUSED_ELEMENT = 8  # IUIAutomation

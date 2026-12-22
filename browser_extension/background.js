@@ -1,4 +1,4 @@
-// Lets RL Music Overlay control a YouTube Music or SoundCloud tab you already
+// Lets Musync control a YouTube Music or SoundCloud tab you already
 // have open. It only talks to the app on this PC, never opens tabs or windows,
 // and never reads cookies, tokens or any other site.
 

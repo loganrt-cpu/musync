@@ -2,11 +2,11 @@ import asyncio
 
 import pytest
 
-from rl_music_overlay.party.follower import Follower, Player, PlayerState, Target
-from rl_music_overlay.party.matching import Song, clean_title, rank, score, search_text
-from rl_music_overlay.party.protocol import ClockSync, Sealer, new_code, parse_code
-from rl_music_overlay.party.queue import LEAD_IN, MAX_ITEMS, HostState, PartyQueue, QueueItem
-from rl_music_overlay.party.session import PartySession
+from musync.party.follower import Follower, Player, PlayerState, Target
+from musync.party.matching import Song, clean_title, rank, score, search_text
+from musync.party.protocol import ClockSync, Sealer, new_code, parse_code
+from musync.party.queue import LEAD_IN, MAX_ITEMS, HostState, PartyQueue, QueueItem
+from musync.party.session import PartySession
 
 RICK = Song("Never Gonna Give You Up", "Rick Astley", 213)
 
@@ -260,7 +260,7 @@ def test_party_syncs_across_different_clocks():
 
         async def follow_target(target):
             errors.append(target.position_at(loop.time() - 777) - (50 + loop.time() - started))
-            from rl_music_overlay.party.follower import Status
+            from musync.party.follower import Status
 
             return Status("In sync"), 0.05
 
@@ -381,7 +381,7 @@ def test_follower_waits_for_the_starting_gun():
 
 def test_everyone_can_add_and_remove():
     async def scenario():
-        from rl_music_overlay.party.follower import Status
+        from musync.party.follower import Status
 
         relay, sealer = Relay(0.01), Sealer(new_code())
         loop = asyncio.get_running_loop()
@@ -577,10 +577,10 @@ def test_host_sends_steady_song_between_songs():
     """The engine's own reading, with the tab and Windows disagreeing."""
     from types import SimpleNamespace
 
-    from rl_music_overlay.config import Config
-    from rl_music_overlay.media import Track
-    from rl_music_overlay.party import engine as engine_module
-    from rl_music_overlay.party.steady import Steady
+    from musync.config import Config
+    from musync.media import Track
+    from musync.party import engine as engine_module
+    from musync.party.steady import Steady
 
     clock = Clock()
     engine = engine_module.PartyEngine(Config())
@@ -618,7 +618,7 @@ def test_host_sends_steady_song_between_songs():
 
 
 def test_real_restart_still_gets_through():
-    from rl_music_overlay.party.steady import HOLD_SECONDS, Steady
+    from musync.party.steady import HOLD_SECONDS, Steady
 
     clock = Clock()
     steady = Steady(clock)
@@ -630,7 +630,7 @@ def test_real_restart_still_gets_through():
 
 
 def test_same_song():
-    from rl_music_overlay.party.matching import same_song
+    from musync.party.matching import same_song
 
     assert same_song(RICK, TOPIC)
     assert same_song(Song("Rick Astley - Never Gonna Give You Up", "RickAstleyVEVO"), RICK)
