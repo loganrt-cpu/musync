@@ -25,6 +25,7 @@ from .updates import Updater, install_at_start
 
 # The name predates "Musync" and stays, so that older copies notice newer ones.
 # The override lets a test run beside the real app.
+LAUNCH_SECONDS = 90.0  # an update found this soon after opening installs itself
 INSTANCE_NAME = os.environ.get("RL_MUSIC_OVERLAY_INSTANCE", "rl-music-overlay")
 
 
@@ -32,6 +33,8 @@ class App(QObject):
     def __init__(self) -> None:
         super().__init__()
         self.config = Config.load()
+        self._opened = time.monotonic()
+        self._in_party = False
         self.detectors = {
             "controller": ChordDetector(self.config.bindings),
             "keyboard": ChordDetector(self.config.keyboard_bindings),
@@ -76,7 +79,7 @@ class App(QObject):
         self.window.config_changed.connect(self._on_config_changed)
         self.window.action_requested.connect(self._run)
         self.window.update_requested.connect(self._update)
-        self.updater.ready.connect(self.window.show_update)
+        self.updater.ready.connect(self._on_update)
         self.media.cleared.connect(self.window.home.show_cleared)
         placing = self.window.overlay
         placing.moving_changed.connect(self.overlay.set_moving)
@@ -126,8 +129,16 @@ class App(QObject):
         self.window.activateWindow()
 
     def _update(self) -> None:
-        if self.updater.install():
+        if self.updater.install(background=not self.window.isVisible()):
             QApplication.quit()
+
+    def _on_update(self, version: str, untried: bool) -> None:
+        self.window.show_update(version)
+        just_opened = time.monotonic() - self._opened < LAUNCH_SECONDS
+        busy = self._in_party or self._in_game() or self.window.controls.recording
+        # Only once: an update that fails mustn't restart the app at every launch.
+        if untried and just_opened and self.config.auto_update and not busy:
+            self._update()
 
     def _on_tray(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
@@ -180,6 +191,7 @@ class App(QObject):
         self.window.set_track(track, self.overlay.cover)
 
     def _on_party(self, view: PartyView) -> None:
+        self._in_party = bool(view.code)
         self.window.show_party(view)
         self.overlay.set_party(view)
 
@@ -246,7 +258,6 @@ def _quit_running_copy() -> int:
 
 
 def main() -> int:
-    paths.prepare()
     options = sys.argv[1:]
     qt = QApplication(sys.argv)
     qt.setApplicationName("Musync")
@@ -263,6 +274,8 @@ def main() -> int:
     if _tell_running_copy(b"show"):
         return 0
 
+    # Not any earlier: the self-test and --quit mustn't touch the player's files.
+    paths.prepare()
     background = "--background" in options
     if install_at_start(Config.load().auto_update, background):
         return 0  # the installer opens the new version

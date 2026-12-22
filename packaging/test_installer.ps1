@@ -28,9 +28,14 @@ Assert 'knows where updates come from' ((Get-Content "$dir\update_source.txt") -
 Assert 'not opened by a silent install' ((Get-App).Count -eq 0)
 
 # A build machine has no controller or music, but every part must load.
+$untouched = "$env:APPDATA\RL Music Overlay\config.json"
+New-Item -ItemType Directory -Force (Split-Path $untouched) | Out-Null
+Set-Content $untouched '{}'
 $p = Start-Process $exe "--self-test `"$env:RUNNER_TEMP\self.txt`"" -PassThru -Wait
 Get-Content "$env:RUNNER_TEMP\self.txt"
 Assert 'installed copy passes its self-test' ($p.ExitCode -eq 0)
+Assert 'self-test leaves settings alone' ((Test-Path $untouched) -and -not (Test-Path $data))
+Remove-Item (Split-Path $untouched) -Recurse -Force
 
 Start-Process $exe '--background'
 Assert 'app starts' (Wait-App 1)

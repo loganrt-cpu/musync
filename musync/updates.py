@@ -1,8 +1,8 @@
 """Keeps an installed copy up to date from the project's GitHub releases.
 
-A new version is downloaded in the background and installed the next time the
-app starts, or when the player clicks "Restart to update". It never interrupts
-a match. Copies run from source don't update themselves.
+The app looks for a new version as it opens and installs it right away. One
+found later is installed at the next start, or when the player clicks "Restart
+to update". It never interrupts a match or a party. Copies run from source don't update themselves.
 """
 
 from __future__ import annotations
@@ -152,7 +152,8 @@ def install_at_start(enabled: bool, background: bool) -> bool:
 
 
 class Updater(QObject):
-    ready = pyqtSignal(str)  # version that can be installed now
+    # Version that can be installed now, and whether that hasn't been tried yet
+    ready = pyqtSignal(str, bool)
 
     def __init__(self, enabled: bool) -> None:
         super().__init__()
@@ -175,9 +176,9 @@ class Updater(QObject):
             self._enabled = enabled
             self._wake.set()
 
-    def install(self) -> bool:
+    def install(self, background: bool = False) -> bool:
         try:
-            return self._pending.install(background=False)
+            return self._pending.install(background)
         except OSError:
             traceback.print_exc()
             return False
@@ -203,4 +204,4 @@ class Updater(QObject):
                 self._pending.download(*found)
         note = self._pending.ready()
         if note:
-            self.ready.emit(note["version"])
+            self.ready.emit(note["version"], not note.get("tried"))

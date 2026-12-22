@@ -21,8 +21,9 @@ that you got it from this repo, then choose **More info > Run anyway**.
 Set your game's display mode to **Borderless**. In exclusive fullscreen the
 buttons still work, but Windows may not draw the overlay over the game.
 
-New versions download in the background and install the next time the app
-starts, or when you click **Restart to update**. Turn this off on the Controls
+The app looks for a new version when it opens and installs it within a minute
+or so, unless you're in a game or a party. One that comes out while it's open
+installs at the next start, or when you click **Restart to update**. Turn this off on the Controls
 page. The app asks GitHub for new versions, so GitHub sees your IP address.
 Settings are kept in `%APPDATA%\Musync`.
 

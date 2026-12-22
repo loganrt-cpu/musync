@@ -1,5 +1,7 @@
 import hashlib
 import io
+import json
+import time
 from pathlib import Path
 
 import pytest
@@ -52,6 +54,42 @@ def test_download_is_checked(tmp_path, monkeypatch):
     assert pending.ready()["version"] == "99.0.0"
     (tmp_path / updates.ASSET).write_bytes(b"tampered")
     assert pending.ready() is None
+
+
+def test_update_at_launch():
+    from types import SimpleNamespace
+
+    from musync.app import LAUNCH_SECONDS, App
+
+    def installs(untried=True, age=5.0, party=False, game=False, recording=None, auto=True):
+        done = []
+        app = SimpleNamespace(
+            _opened=time.monotonic() - age, _in_party=party, _in_game=lambda: game,
+            _update=lambda: done.append(True), config=SimpleNamespace(auto_update=auto),
+            window=SimpleNamespace(
+                show_update=lambda version: None, controls=SimpleNamespace(recording=recording)
+            ),
+        )  # fmt: skip
+        App._on_update(app, "99.0.0", untried)
+        return bool(done)
+
+    assert installs()
+    assert not installs(untried=False)  # it failed before
+    assert not installs(age=LAUNCH_SECONDS + 1)
+    assert not installs(party=True) and not installs(game=True) and not installs(auto=False)
+
+
+def test_check_tells_whether_it_was_tried(tmp_path, monkeypatch):
+    answer = json.dumps(release()).encode()
+    monkeypatch.setattr(updates, "_open", lambda url: io.BytesIO(answer if "api." in url else DATA))
+    monkeypatch.setattr(updates.subprocess, "Popen", lambda args, **_: None)
+    updater, seen = updates.Updater(True), []
+    updater._pending = updates.Pending(tmp_path)
+    updater.ready.connect(lambda version, untried: seen.append((version, untried)))
+    updater.check("someone/app")
+    assert updater.install()
+    updater.check("someone/app")
+    assert seen == [("99.0.0", True), ("99.0.0", False)]
 
 
 def test_update_is_tried_once_then_cleaned_up(tmp_path, monkeypatch):
