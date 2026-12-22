@@ -60,14 +60,6 @@ begin
   Result := CompareText(ExpandConstant('{param:REOPEN|}'), How) = 0;
 end;
 
-procedure CloseRunningCopy;
-var
-  Code: Integer;
-begin
-  if FileExists(ExpandConstant('{app}\{#AppExe}')) then
-    Exec(ExpandConstant('{app}\{#AppExe}'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
-end;
-
 { Windows won't open a running program for writing, so this tells when the
   old copy has really gone. }
 function ProgramIsFree: Boolean;
@@ -87,20 +79,27 @@ begin
   end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+{ Asks more than once: a copy that is still starting can't hear the first. }
+function CloseRunningCopy: Boolean;
 var
-  Tries: Integer;
+  Tries, Code: Integer;
 begin
-  Result := '';
-  CloseRunningCopy;
-  for Tries := 1 to 60 do
+  for Tries := 1 to 30 do
   begin
-    if ProgramIsFree then
+    Result := ProgramIsFree;
+    if Result then
       exit;
+    Exec(ExpandConstant('{app}\{#AppExe}'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
     Sleep(250);
   end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
   { Stops here, with the old version untouched. }
-  Result := '{#AppName} is still running. Right-click its tray icon, choose Quit, then try again.';
+  if not CloseRunningCopy then
+    Result := '{#AppName} is still running. Right-click its tray icon, choose Quit, then try again.';
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
