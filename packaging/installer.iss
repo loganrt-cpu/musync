@@ -117,6 +117,7 @@ procedure RemoveSettings(Data: String);
 begin
   DeleteFile(Data + '\config.json');
   DeleteFile(Data + '\config.broken.json');
+  DeleteFile(Data + '\config.backup.json');
   DeleteFile(Data + '\spotify_token.bin');
   DeleteFile(Data + '\log.txt');
   DelTree(Data + '\updates', True, True, True);

@@ -3,6 +3,8 @@ __pycache__/
 .pytest_cache/
 config.json
 config.broken.json
+config.backup.json
+config.backup.tmp
 config.tmp
 spotify_token.bin
 RL-Music-Overlay.zip

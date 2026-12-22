@@ -171,7 +171,9 @@ party. To use your own relay, set `party_broker` in `config.json` for everyone.
 ## Settings
 
 Everything is on the Controls, Overlay and Connections pages, and saved to
-`config.json`.
+`config.json`. Updates keep them. A copy of the last good settings is in
+`config.backup.json`, and is used if the first file goes missing or is damaged;
+delete both to start over.
 
 - **Show**: pop up on a song change or button press, or stay visible.
 - **Preferred music app**: type part of a player's name, such as `spotify`, if another

@@ -144,18 +144,39 @@ class Config:
 
     @classmethod
     def load(cls, path: Path = CONFIG_PATH) -> "Config":
-        try:
-            text = path.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return cls()
-        try:
-            return cls.from_dict(json.loads(text))
-        except ValueError:
-            # Keep the broken file so hand edits aren't lost.
-            os.replace(path, path.with_suffix(".broken.json"))
-            return cls()
+        """The saved settings, or their backup if they're missing or damaged."""
+        for file in (path, _backup(path)):
+            try:
+                raw = json.loads(file.read_text(encoding="utf-8"))
+                if not isinstance(raw, dict):
+                    raise ValueError("not a settings file")
+            except FileNotFoundError:
+                continue
+            except ValueError:
+                # Keep the broken file so hand edits aren't lost.
+                os.replace(file, path.with_suffix(".broken.json"))
+                continue
+            config = cls.from_dict(raw)
+            if file != path:
+                config.save(path)
+            return config
+        return cls()
+
+    def back_up(self, path: Path = CONFIG_PATH) -> None:
+        """Remember these settings as good ones. Done at every start."""
+        self._write(_backup(path))
 
     def save(self, path: Path = CONFIG_PATH) -> None:
+        self._write(path)
+
+    def _write(self, path: Path) -> None:
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        with tmp.open("w", encoding="utf-8") as file:
+            json.dump(asdict(self), file, indent=2)
+            file.flush()
+            os.fsync(file.fileno())  # or a power cut could leave an empty file
         os.replace(tmp, path)
+
+
+def _backup(path: Path) -> Path:
+    return path.with_suffix(".backup.json")

@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import QApplication, QLineEdit, QMenu, QSystemTrayIcon
 
 from . import icons, paths, win32
 from .chords import ChordDetector
-from .config import Config
+from .config import CONFIG_PATH, Config
 from .controller import ControllerReader
 from .keyboard import KeyboardReader
 from .main_window import MainWindow
@@ -33,6 +33,8 @@ class App(QObject):
     def __init__(self) -> None:
         super().__init__()
         self.config = Config.load()
+        if CONFIG_PATH.exists():
+            self.config.back_up()
         self._opened = time.monotonic()
         self._in_party = False
         self.detectors = {

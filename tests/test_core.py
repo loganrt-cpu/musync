@@ -1,3 +1,4 @@
+import json
 import asyncio
 import time
 from types import SimpleNamespace
@@ -64,6 +65,43 @@ def test_config_round_trip(tmp_path):
     cfg = Config(overlay_x=0.25, overlay_y=1.0, bindings={**default_bindings(), "next": ["paddle1"]})
     cfg.save(path)
     assert Config.load(path) == cfg
+
+
+# What version 2.1 saved, with nothing left at its default. Never change this:
+# it stands for the files people already have.
+SAVED_BY_2_1 = {
+    "bindings": {"previous": ["dpad_left", "ls"], "play_pause": ["a"], "next": ["rb"], "clear": ["y"]},
+    "keyboard_bindings": {"previous": ["key_a"], "play_pause": [], "next": ["key_f9"], "clear": ["key_f7"]},
+    "mode": "always", "popup_seconds": 9, "position": "bottom_left", "opacity": 60, "scale": 140,
+    "only_in_game": False, "ignore_while_typing": False, "auto_update": False,
+    "preferred_player": "spotify", "force_previous": False, "game_window_title": "My Game",
+    "party_name": "Someone", "party_service": "ytmusic", "party_open_control": False,
+    "party_broker": "example.org:8883", "spotify_client_id": "abc",
+}  # fmt: skip
+
+
+def test_updates_keep_every_setting(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(SAVED_BY_2_1))
+    Config.load(path).save(path)  # the new version opens it, then saves
+    now = json.loads(path.read_text())
+    wanted = {k: v for k, v in SAVED_BY_2_1.items() if k != "position"}
+    assert {k: now.get(k) for k in wanted} == wanted
+    assert (now["overlay_x"], now["overlay_y"]) == (0.0, 1.0)  # bottom left
+
+
+def test_settings_survive_a_lost_or_damaged_file(tmp_path):
+    path = tmp_path / "config.json"
+    mine = Config(scale=140, party_name="Someone")
+    mine.save(path)
+    mine.back_up(path)
+    for damage in (b"", b"\x00" * 40, b'{"scale": 1', b"[]", b"\xff\xfe\xfa", None):
+        path.write_bytes(damage) if damage is not None else path.unlink()
+        assert Config.load(path) == mine
+        assert json.loads(path.read_text())["scale"] == 140  # and put back
+    path.write_text("broken")
+    (tmp_path / "config.backup.json").write_text("broken too")
+    assert Config.load(path) == Config()
 
 
 def test_keyboard_binds_are_separate():

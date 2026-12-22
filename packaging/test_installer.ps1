@@ -70,7 +70,8 @@ $ProgressPreference = 'SilentlyContinue'
 Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v2.1.0/RL-Music-Overlay-Setup.exe" -OutFile $oldSetup
 Invoke-Program $oldSetup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=desktop,startup'
 New-Item -ItemType Directory -Force $oldData | Out-Null
-Set-Content "$oldData\config.json" '{"scale": 123, "position": "bottom_left"}'
+$mine = '{"scale": 123, "position": "bottom_left", "party_name": "Someone", "bindings": {"previous": ["dpad_left", "ls"], "play_pause": ["touchpad"], "next": ["dpad_right", "rs"], "clear": ["ls", "y"]}}'
+Set-Content "$oldData\config.json" $mine
 Start-Process "$oldDir\$oldName.exe" '--background'
 Assert '2.1 starts' (Wait-App 1 $oldName)
 Invoke-Program $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /REOPEN=background'
@@ -84,7 +85,9 @@ foreach ($place in 'Programs', 'Startup', 'DesktopDirectory') {
     $folder = [Environment]::GetFolderPath($place)
     Assert "$place shortcut renamed" ((Test-Path "$folder\Musync.lnk") -and -not (Test-Path "$folder\$oldName.lnk"))
 }
-Assert 'settings came along' ((Get-Content "$data\config.json" -Raw) -match '123')
+Assert 'settings came along' ((Get-Content "$data\config.json" -Raw).Trim() -eq $mine)
+$kept = Get-Content "$data\config.backup.json" -Raw | ConvertFrom-Json  # as the new version understood them
+Assert 'the new version uses them' ($kept.scale -eq 123 -and $kept.party_name -eq 'Someone' -and "$($kept.bindings.previous)" -eq 'dpad_left ls' -and "$($kept.bindings.clear)" -eq 'ls y' -and $kept.overlay_x -eq 0 -and $kept.overlay_y -eq 1)
 $entries = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -in 'Musync', $oldName })
 Assert 'listed once in Windows, under the new name' ($entries.Count -eq 1 -and $entries[0].DisplayName -eq 'Musync')
 Invoke-Program "$oldDir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
