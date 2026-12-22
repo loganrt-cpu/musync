@@ -1,0 +1,247 @@
+# RL Music Overlay
+
+Skip, go back, and pause/play your music from your controller or keyboard while
+playing Rocket League, with a now-playing card drawn over the game. It is a separate
+Windows app and does not use BakkesMod.
+
+It works with Spotify and any other player that shows up in Windows' media
+controls (Apple Music, browsers, and so on). No login or API key is needed.
+
+## Install
+
+Download **RL-Music-Overlay-Setup.exe** from the repo's **Releases** page and
+run it. Nothing else is needed, and it doesn't ask for administrator rights.
+
+The installer isn't signed, so Windows may say it "protected your PC". Check
+that you got it from this repo, then choose **More info > Run anyway**.
+
+In Rocket League, set **Settings > Video > Display Mode** to **Borderless**. In
+exclusive fullscreen the buttons still work, but Windows can't draw the overlay
+over the game.
+
+New versions download in the background and install the next time the app
+starts, or when you click **Restart to update**. Turn this off on the Controls
+page. The app asks GitHub for new versions, so GitHub sees your IP address.
+Settings are kept in `%APPDATA%\RL Music Overlay`.
+
+## Run from source
+
+1. Install Python 3.10 or newer from [python.org](https://www.python.org/downloads/).
+2. Double-click `run.bat`. The first run installs what it needs.
+   To share the app, leave out `.venv`, `config.json` and `spotify_token.bin`;
+   they belong to your PC.
+3. In Rocket League, set **Settings > Video > Display Mode** to **Borderless**.
+   In exclusive fullscreen the buttons still work, but Windows can't draw the
+   overlay over the game.
+
+To run it by hand instead:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m rl_music_overlay
+```
+
+Closing the app window leaves the app in the system tray. Right-click the
+tray icon to quit.
+
+## Controls
+
+| Action        | Xbox                     | PlayStation  | Keyboard |
+| ------------- | ------------------------ | ------------ | -------- |
+| Previous song | View + LB                | Share + L1   | F7       |
+| Play / pause  | View + right stick click | Share + R3   | F8       |
+| Skip song     | View + RB                | Share + R1   | F9       |
+| Clear song    | not set                  | not set      | not set  |
+
+Controller and keyboard binds are separate, and both work at the same time. To
+change one, click it on the Controls page, hold any button, key or
+combination, and let go. Esc cancels, and ✕ removes a bind, so you can use only
+one device if you like. Triggers, the D-pad, paddles (where the controller
+reports them) and mouse side buttons all work.
+
+**The game also receives these presses.** The app only listens; it can't hide
+input from Rocket League. Pick binds that do nothing important in your own
+in-game settings.
+
+**Keyboard binds are ignored while you type** in a text box in another program,
+in this app, or in Rocket League's chat. Controller binds keep working. The
+game's chat is invisible to Windows, so the app goes by the default chat keys:
+T, Y or U opens it, Enter or Esc closes it, and after 30 seconds the binds
+work again regardless. With other chat keys, use function keys or combinations
+as binds. In terminals, which are all text, keyboard binds never fire.
+
+The app doesn't record your typing: it only asks Windows about the keys you
+have bound and the chat keys above, plus all keys while you are recording a new
+bind. In other programs it asks what kind of control is focused, never what's
+in it.
+
+### Clear song
+
+If the app is stuck on the wrong thing, such as an old browser video, click
+**Clear song** on the Home page or in the tray menu, or give it a bind. The app
+forgets everything playing at that moment and picks up the next song that
+starts, in any player. Pausing a cleared song and playing it again counts too.
+Clearing doesn't stop your music, and the other buttons leave cleared songs
+alone.
+
+## Parties
+
+Friends can listen together from one shared queue, each on their own music
+service. Every app finds the same song on its own service and keeps it at the
+same second.
+
+1. One player opens the **Party** page, clicks **Create party** and shares the
+   code.
+2. The others paste the code and click **Join**.
+3. Anyone can search for a song and click **Add**, or remove a song with ✕.
+
+Everyone moves on together when a song ends. Skip plays the next song in the
+queue, back restarts the song (or returns to the previous one right after it
+starts), and pause pauses everybody.
+
+When the queue is empty, the party hears whatever the host plays in their own
+player. A song added meanwhile starts when the host's current song ends, or
+straight away if you press skip or the host isn't playing anything. The queue
+holds 50 songs and lasts as long as the host stays in the party.
+
+Everyone who wants to hear or search the queue, the host included, needs one
+service the app can tell to play a particular song. A host without one can
+still share what their own player is playing.
+
+| Service       | What you need                                                      |
+| ------------- | ------------------------------------------------------------------ |
+| YouTube Music | The browser link (below) and a tab with YouTube Music open         |
+| SoundCloud    | The browser link and a SoundCloud tab, signed in                   |
+| Spotify       | Premium, a Client ID (below), and the Spotify app already open     |
+
+The app never opens a music app, tab or window. If something needs to be open,
+the Party page and the overlay say so. (Connecting Spotify opens its sign-in
+page once, when you click **Connect**.)
+
+By default everyone's skip, back and pause buttons control the party. The host
+can turn that off; adding and removing songs is always open to everyone.
+
+### Browser link
+
+Works in Chrome, Edge, Brave and other Chromium browsers, not Firefox.
+
+1. Open the browser's extensions page (`chrome://extensions`).
+2. Turn on **Developer mode** and click **Load unpacked**.
+3. Pick this repo's `browser_extension` folder.
+4. Open YouTube Music or SoundCloud and press play on anything once. Browsers
+   block sound from tabs you haven't clicked in yet.
+
+The extension can only touch those two sites, and only talks to this app on
+your own PC.
+
+### Spotify
+
+1. At [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard),
+   create an app with the Web API and the redirect URI
+   `http://127.0.0.1:47832/callback`.
+2. Paste its Client ID on the Connections page and click **Connect**.
+
+Spotify limits such apps to five people, and the owner has to add each one
+under **User Management**. A group can share one Client ID or each make their
+own. The sign-in is stored encrypted in `spotify_token.bin`.
+
+### Limits
+
+- A song that isn't on your service can't play there; you'll be told, and you
+  rejoin at the next song. Remixes, live versions and covers are not used as
+  stand-ins.
+- Different edits of a song (such as a video with an intro) will be offset.
+- Ads on free accounts can't be skipped. You catch up when they end.
+- Some players don't tell Windows their position. As host, the app then counts
+  from when the song started and won't notice you seeking.
+- YouTube Music and SoundCloud have no official way to do this, so the
+  extension works the page itself. A site redesign can break it.
+
+### Privacy
+
+Party messages (your chosen name, the queue, the current song and its position) pass through
+a public MQTT relay, `broker.hivemq.com`. They are end-to-end encrypted with a
+key made from the party code, so the relay can't read them, but it does see
+your IP address. Anyone with the code can join. Nothing is sent outside a
+party. To use your own relay, set `party_broker` in `config.json` for everyone.
+
+## Settings
+
+Everything is on the Controls, Overlay and Connections pages, and saved to
+`config.json`.
+
+- **Show**: pop up on a song change or button press, or stay visible.
+- **Preferred music app**: type part of a player's name, such as `spotify`, if another
+  app (a browser tab, for example) keeps taking over the controls.
+- **Only in Rocket League**: turn off to use the controls
+  anywhere.
+- **Ignore keyboard binds while typing**: see [Controls](#controls).
+- **Previous always goes back**: most players restart the current song when
+  you press previous a few seconds in. With this on, the app presses it again.
+
+## Anti-cheat
+
+Rocket League uses Easy Anti-Cheat for online play. This app doesn't inject
+into, hook, or read the memory of the game, and never opens its process. It
+uses a normal always-on-top window, reads the controller, bound keys and chat keys, reads the
+focused window's title, and sends commands to your music player. It is not
+endorsed by Psyonix or Epic, and nobody but them can guarantee how their
+anti-cheat treats any third-party program.
+
+## Troubleshooting
+
+- **Overlay doesn't show in game**: use Borderless, then click **Show on
+  my screen** on the Overlay page to check that it draws at all.
+- **No controller found**: check that Windows sees it. If a PlayStation pad is
+  managed by Steam or DS4Windows, it may appear as an Xbox controller, which is
+  fine.
+- **Buttons do nothing**: press the combo with the Controls page open. If the
+  bind turns green, the controller works; check that music is playing and that
+  the game window is focused.
+
+## Development
+
+To release a new version, raise `__version__` in `rl_music_overlay/__init__.py`
+and push to `main`. GitHub Actions tests it, builds the installer, tries
+installing, updating and removing it, and publishes it. Installed copies pick
+it up within about six hours. `packaging/build.ps1` builds it on your own PC,
+if Inno Setup 6 is installed.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install pytest
+.\.venv\Scripts\python.exe -m pytest
+```
+
+| File                 | Purpose                                      |
+| -------------------- | -------------------------------------------- |
+| `chords.py`          | Button names, combo detection and recording  |
+| `controller.py`      | Background gamepad polling (SDL)             |
+| `media.py`           | Windows media session: song info, commands   |
+| `overlay.py`         | The now-playing card (PyQt6)                 |
+| `updates.py`         | Downloads and installs new versions          |
+| `paths.py`           | Where settings and app files are             |
+| `theme.py`           | Look shared by the overlay and the app        |
+| `typing_guard.py`    | Notices typing, so keyboard binds stay quiet |
+| `main_window.py`     | The app's window and sidebar (PyQt6)         |
+| `pages.py`           | Home, Controls, Overlay and Connections      |
+| `now_playing.py`     | Current song with cover, progress, buttons   |
+| `icons.py`           | Vector icons and the app's logo              |
+| `win32.py`           | Focused window, monitor and media key calls  |
+| `party_panel.py`     | The Party page (PyQt6)                       |
+| `app.py`             | Wires it all together                        |
+
+Parties live in `rl_music_overlay/party/`:
+
+| File           | Purpose                                                  |
+| -------------- | -------------------------------------------------------- |
+| `matching.py`  | Finds the same recording on another service              |
+| `protocol.py`  | Party codes, encryption, clock sync                      |
+| `session.py`   | One party: members, host state, requests                 |
+| `queue.py`     | The shared queue and its clock                           |
+| `steady.py`    | Steadies the host's song between two tracks              |
+| `follower.py`  | Makes a player follow the host and corrects drift        |
+| `browser.py`   | YouTube Music and SoundCloud, through `browser_extension/` |
+| `spotify.py`   | Spotify's official Web API                               |
+| `transport.py` | MQTT relay connection                                    |
+| `engine.py`    | Background thread that connects all of this to the UI    |

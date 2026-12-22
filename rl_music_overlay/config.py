@@ -1,0 +1,153 @@
+"""User settings, stored as JSON (see paths.py for where)."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from .chords import BUTTONS, KEYS
+from .paths import DATA_DIR
+
+CONFIG_PATH = DATA_DIR / "config.json"
+
+ACTIONS = {
+    "previous": "Previous song",
+    "play_pause": "Play / pause",
+    "next": "Skip song",
+    "clear": "Clear song",  # no default bind
+}
+
+POSITIONS = {
+    "top_left": "Top left",
+    "top_center": "Top center",
+    "top_right": "Top right",
+    "bottom_left": "Bottom left",
+    "bottom_center": "Bottom center",
+    "bottom_right": "Bottom right",
+}
+
+MODES = {
+    "popup": "Pop up on song change or button press",
+    "always": "Always visible in game",
+}
+
+PARTY_SERVICES = {
+    "auto": "Automatic",
+    "spotify": "Spotify",
+    "ytmusic": "YouTube Music",
+    "soundcloud": "SoundCloud",
+}
+
+
+def default_bindings() -> dict[str, list[str]]:
+    return {
+        "previous": ["back", "lb"],
+        "play_pause": ["back", "rs"],
+        "next": ["back", "rb"],
+    }
+
+
+def default_keyboard_bindings() -> dict[str, list[str]]:
+    return {
+        "previous": ["key_f7"],
+        "play_pause": ["key_f8"],
+        "next": ["key_f9"],
+    }
+
+
+@dataclass
+class Config:
+    bindings: dict[str, list[str]] = field(default_factory=default_bindings)  # controller
+    keyboard_bindings: dict[str, list[str]] = field(default_factory=default_keyboard_bindings)
+    mode: str = "popup"
+    popup_seconds: int = 4
+    position: str = "top_right"
+    opacity: int = 95  # percent
+    scale: int = 100  # percent
+    only_in_game: bool = True
+    ignore_while_typing: bool = True
+    auto_update: bool = True  # installed copies only
+    # Part of a player's app id, e.g. "spotify". Empty = whatever Windows
+    # considers the current media session.
+    preferred_player: str = ""
+    # Players restart the current song if you press "previous" a few seconds
+    # in. When true we press it a second time so you really go back.
+    force_previous: bool = True
+    # The game counts as focused when its window title starts with this.
+    game_window_title: str = "Rocket League"
+
+    # Parties
+    party_name: str = ""
+    party_service: str = "auto"  # which service plays the party's music here
+    party_open_control: bool = True  # guests may skip/pause when we host
+    party_broker: str = "broker.hivemq.com:8883"  # MQTT relay, must support TLS
+    spotify_client_id: str = ""
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "Config":
+        """Build a config, replacing anything missing or invalid by its default."""
+        cfg = cls()
+        if not isinstance(raw, dict):
+            return cfg
+
+        for name, known in (("bindings", BUTTONS), ("keyboard_bindings", KEYS)):
+            bindings = raw.get(name)
+            if not isinstance(bindings, dict):
+                continue
+            for action in ACTIONS:
+                chord = bindings.get(action)
+                if isinstance(chord, list) and all(
+                    isinstance(b, str) and b in known for b in chord
+                ):
+                    getattr(cfg, name)[action] = list(dict.fromkeys(chord))
+
+        for name, choices in (
+            ("mode", MODES),
+            ("position", POSITIONS),
+            ("party_service", PARTY_SERVICES),
+        ):
+            value = raw.get(name)
+            if isinstance(value, str) and value in choices:
+                setattr(cfg, name, value)
+        for name, low, high in (
+            ("popup_seconds", 1, 30),
+            ("opacity", 20, 100),
+            ("scale", 60, 200),
+        ):
+            value = raw.get(name)
+            if isinstance(value, int) and not isinstance(value, bool):
+                setattr(cfg, name, min(high, max(low, value)))
+        for name in (
+            "only_in_game", "ignore_while_typing", "force_previous", "party_open_control",
+            "auto_update",
+        ):  # fmt: skip
+            if isinstance(raw.get(name), bool):
+                setattr(cfg, name, raw[name])
+        for name in ("preferred_player", "party_name", "spotify_client_id"):
+            if isinstance(raw.get(name), str):
+                setattr(cfg, name, raw[name].strip())
+        for name in ("game_window_title", "party_broker"):
+            value = raw.get(name)
+            if isinstance(value, str) and value.strip():
+                setattr(cfg, name, value.strip())
+        return cfg
+
+    @classmethod
+    def load(cls, path: Path = CONFIG_PATH) -> "Config":
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return cls()
+        try:
+            return cls.from_dict(json.loads(text))
+        except ValueError:
+            # Keep the broken file so hand edits aren't lost.
+            os.replace(path, path.with_suffix(".broken.json"))
+            return cls()
+
+    def save(self, path: Path = CONFIG_PATH) -> None:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        os.replace(tmp, path)

@@ -1,0 +1,270 @@
+"""Connects controller, media, overlay and settings."""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+
+from PyQt6.QtCore import QObject, QTimer, QUrl
+from PyQt6.QtGui import QAction, QDesktopServices
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
+from PyQt6.QtWidgets import QApplication, QLineEdit, QMenu, QSystemTrayIcon
+
+from . import icons, paths, win32
+from .chords import ChordDetector
+from .config import Config
+from .controller import ControllerReader
+from .keyboard import KeyboardReader
+from .main_window import MainWindow
+from .media import MediaController, Track
+from .overlay import Overlay
+from .party.engine import PartyEngine, PartyView
+from .typing_guard import TypingGuard
+from .updates import Updater, install_at_start
+
+# The override lets a test run beside the real app.
+INSTANCE_NAME = os.environ.get("RL_MUSIC_OVERLAY_INSTANCE", "rl-music-overlay")
+
+
+class App(QObject):
+    def __init__(self) -> None:
+        super().__init__()
+        self.config = Config.load()
+        self.detectors = {
+            "controller": ChordDetector(self.config.bindings),
+            "keyboard": ChordDetector(self.config.keyboard_bindings),
+        }
+        self.controller = ControllerReader()
+        self.keyboard = KeyboardReader(self.config.keyboard_bindings, self._in_game)
+        self.keyboard.watch_chat = self.config.ignore_while_typing
+        self.typing = TypingGuard()
+        self.updater = Updater(self.config.auto_update)
+        self.media = MediaController(self.config.preferred_player, self.config.force_previous)
+        self.party = PartyEngine(self.config)
+        self.overlay = Overlay(self.config)
+        self.window = MainWindow(self.config)
+        self.window.overlay.preview.draw_overlay = self.overlay.draw
+        # Dragging a slider changes the config many times; write it once.
+        self._save_timer = QTimer(self, singleShot=True, interval=400, timeout=self.config.save)
+
+        self.controller.pressed_changed.connect(lambda p: self._on_pressed("controller", p))
+        self.keyboard.pressed_changed.connect(
+            lambda p, in_chat: self._on_pressed("keyboard", p, in_chat)
+        )
+        self.window.keyboard_capture.connect(self._capture_keyboard)
+        self.controller.devices_changed.connect(self.window.set_devices)
+        self.controller.failed.connect(self.window.set_controller_error)
+        self.media.track_changed.connect(self._on_track)
+        self.media.track_changed.connect(self.party.set_local_track)
+        self.party.view_changed.connect(self._on_party)
+        self.party.command_received.connect(self._on_party_command)
+        self.party.open_page.connect(lambda url: QDesktopServices.openUrl(QUrl(url)))
+        panel = self.window.party
+        panel.create_requested.connect(self.party.create)
+        panel.join_requested.connect(self.party.join)
+        panel.leave_requested.connect(self.party.leave)
+        panel.search_requested.connect(self.party.search)
+        panel.add_requested.connect(self.party.add)
+        panel.remove_requested.connect(self.party.remove)
+        self.party.search_done.connect(panel.show_results)
+        self.party.pause_player.connect(lambda: self.media.send("pause"))
+        connections = self.window.connections
+        connections.spotify_connect.connect(self.party.connect_spotify)
+        connections.spotify_disconnect.connect(self.party.disconnect_spotify)
+        self.window.config_changed.connect(self._on_config_changed)
+        self.window.action_requested.connect(self._run)
+        self.window.update_requested.connect(self._update)
+        self.updater.ready.connect(self.window.show_update)
+        self.media.cleared.connect(self.window.home.show_cleared)
+        self.window.preview_requested.connect(self.overlay.preview)
+
+        self.tray = QSystemTrayIcon(icons.app_icon(), self)
+        self.tray.setToolTip("RL Music Overlay")
+        self._menu = QMenu()
+        for text, slot in (
+            ("Open", self.show_window),
+            ("Clear song", self.media.clear),
+            ("Quit", QApplication.quit),
+        ):
+            action = QAction(text, self._menu)
+            action.triggered.connect(slot)
+            self._menu.addAction(action)
+        self.tray.setContextMenu(self._menu)
+        self.tray.activated.connect(self._on_tray)
+
+    def start(self, show: bool = True) -> None:
+        self.controller.start()
+        self.keyboard.start()
+        self.typing.start()
+        self.updater.start()
+        self.media.start()
+        self.party.start()
+        self.tray.show()
+        if show:
+            self.show_window()
+
+    def shutdown(self) -> None:
+        if self._save_timer.isActive():
+            self._save_timer.stop()
+            self.config.save()
+        self.controller.stop()
+        self.keyboard.stop()
+        self.typing.stop()
+        self.updater.stop()
+        self.party.stop()
+        self.media.stop()
+        self.tray.hide()
+
+    def show_window(self) -> None:
+        self.window.showNormal()
+        self.window.raise_()
+        self.window.activateWindow()
+
+    def _update(self) -> None:
+        if self.updater.install():
+            QApplication.quit()
+
+    def _on_tray(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self.show_window()
+
+    def _capture_keyboard(self, on: bool) -> None:
+        self.keyboard.capturing = on
+
+    def _in_game(self) -> bool:
+        return bool(win32.focused_window(self.config.game_window_title))
+
+    def _is_typing(self, in_game: bool, in_chat: bool) -> bool:
+        if not self.config.ignore_while_typing:
+            return False
+        if in_game:
+            return in_chat  # never ask the game itself anything
+        return isinstance(QApplication.focusWidget(), QLineEdit) or self.typing.typing()
+
+    def _on_pressed(self, device: str, pressed: frozenset[str], in_chat: bool = False) -> None:
+        controls = self.window.controls
+        was_recording = controls.recording
+        controls.handle_pressed(device, pressed)
+        action = self.detectors[device].update(pressed)
+        if action is None or was_recording:
+            return
+        controls.flash(device, action)
+        in_game = self._in_game()
+        if self.config.only_in_game and not in_game:
+            return
+        if device == "keyboard" and self._is_typing(in_game, in_chat):
+            return
+        self._run(action)
+
+    def _run(self, action: str) -> None:
+        """Do what a bind or a button in the window asks for."""
+        if action == "clear":
+            self.media.clear()
+            self.overlay.show_feedback(action, "Waiting for the next song")
+            return
+        notice = self.party.redirect(action)  # guests ask the host instead
+        if notice is None:
+            self.media.send(action)
+        if notice is None and self.media.waiting:
+            notice = "Waiting for the next song"
+        self.overlay.show_feedback(action, notice or "")
+
+    def _on_track(self, track: Track | None) -> None:
+        self.overlay.set_track(track)
+        self.window.set_accent(self.overlay.accent)
+        self.window.set_track(track, self.overlay.cover)
+
+    def _on_party(self, view: PartyView) -> None:
+        self.window.show_party(view)
+        self.overlay.set_party(view)
+
+    def _on_party_command(self, action: str, name: str, done: bool) -> None:
+        if not done:
+            self.media.send(action)
+        self.overlay.show_feedback(action, f"From {name}")
+
+    def _on_config_changed(self) -> None:
+        self.detectors["controller"].set_bindings(self.config.bindings)
+        self.detectors["keyboard"].set_bindings(self.config.keyboard_bindings)
+        self.keyboard.set_bindings(self.config.keyboard_bindings)
+        self.keyboard.watch_chat = self.config.ignore_while_typing
+        self.media.preferred_player = self.config.preferred_player
+        self.media.force_previous = self.config.force_previous
+        self.party.settings_changed()
+        self.updater.set_enabled(self.config.auto_update)
+        self.overlay.apply_config()
+        self._save_timer.start()
+
+
+def _tell_running_copy(message: bytes) -> bool:
+    """Send "show" or "quit" to a copy that's already running, if there is one."""
+    socket = QLocalSocket()
+    socket.connectToServer(INSTANCE_NAME)
+    if not socket.waitForConnected(300):
+        return False
+    socket.write(message)
+    socket.waitForBytesWritten(500)
+    socket.disconnectFromServer()
+    return True
+
+
+def _listen(app: App) -> QLocalServer:
+    server = QLocalServer(app)
+
+    def connected() -> None:
+        socket = server.nextPendingConnection()
+
+        def finished() -> None:
+            if bytes(socket.readAll()) == b"quit":
+                QApplication.quit()
+            else:
+                app.show_window()
+            socket.deleteLater()
+
+        if socket.state() == QLocalSocket.LocalSocketState.UnconnectedState:
+            finished()
+        else:
+            socket.disconnected.connect(finished)
+
+    server.newConnection.connect(connected)
+    server.listen(INSTANCE_NAME)
+    return server
+
+
+def _quit_running_copy() -> int:
+    """Used by the installer, which can't replace files that are in use."""
+    for _ in range(40):
+        if not _tell_running_copy(b"quit"):
+            return 0
+        time.sleep(0.25)
+    return 1
+
+
+def main() -> int:
+    paths.prepare()
+    options = sys.argv[1:]
+    qt = QApplication(sys.argv)
+    qt.setApplicationName("RL Music Overlay")
+    qt.setWindowIcon(icons.app_icon())
+    qt.setQuitOnLastWindowClosed(False)
+    if options[:1] == ["--self-test"] and len(options) == 2:
+        from .self_test import run
+
+        return run(options[1])
+    if "--quit" in options:
+        return _quit_running_copy()
+
+    # A second copy would skip two songs per press, so just show the first one.
+    if _tell_running_copy(b"show"):
+        return 0
+
+    background = "--background" in options
+    if install_at_start(Config.load().auto_update, background):
+        return 0  # the installer opens the new version
+
+    app = App()
+    app.server = _listen(app)
+    qt.aboutToQuit.connect(app.shutdown)
+    app.start(show=not background)
+    return qt.exec()

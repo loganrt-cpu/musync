@@ -1,0 +1,58 @@
+# Builds and tests the installer on every push. When the version number in
+# rl_music_overlay/__init__.py is new, it's also published as a release, which
+# is what installed copies update from.
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install Inno Setup if it's missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+          }
+      - name: Tests
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --quiet -r requirements.txt pytest
+          .\.venv\Scripts\python.exe -m pytest -q
+      - name: Build the installer
+        shell: pwsh
+        run: ./packaging/build.ps1
+      - name: Install, update and uninstall it
+        shell: pwsh
+        run: ./packaging/test_installer.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/RL-Music-Overlay-Setup.exe
+      - name: Publish if the version is new
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $version = [regex]::Match((Get-Content rl_music_overlay/__init__.py -Raw), '__version__ = "(.+?)"').Groups[1].Value
+          gh release view "v$version" *> $null
+          if ($LASTEXITCODE -eq 0) { "v$version is already published"; exit 0 }
+          gh release create "v$version" dist/RL-Music-Overlay-Setup.exe --target $env:GITHUB_SHA --title "RL Music Overlay $version" --generate-notes
+          exit $LASTEXITCODE

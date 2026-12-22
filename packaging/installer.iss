@@ -1,0 +1,124 @@
+; Inno Setup script. Run it through build.ps1, which passes AppVersion.
+
+#define AppName "RL Music Overlay"
+#define AppExe AppName + ".exe"
+
+[Setup]
+; Identifies the app to Windows. Never change it, or updates install twice.
+AppId={{6E0B7C52-3B0B-4B52-9C0E-8D6C1F5A7A21}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher={#AppName}
+VersionInfoVersion={#AppVersion}
+; For this user only, so no administrator prompt.
+PrivilegesRequired=lowest
+DefaultDirName={autopf}\{#AppName}
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
+OutputDir=..\dist
+OutputBaseFilename=RL-Music-Overlay-Setup
+SetupIconFile=..\build\app.ico
+UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayName={#AppName}
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=no
+
+[Tasks]
+Name: desktop; Description: "Create a desktop shortcut"
+Name: startup; Description: "Start with Windows, in the background"; Flags: unchecked
+
+[InstallDelete]
+; Files of an older version must not linger. Settings are kept elsewhere.
+Type: filesandordirs; Name: "{app}\_internal"
+
+[Files]
+Source: "..\build\dist\{#AppName}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\browser_extension\*"; DestDir: "{app}\browser_extension"; Flags: ignoreversion recursesubdirs
+; Which GitHub repo to update from; only builds made there have it.
+Source: "..\build\update_source.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktop
+Name: "{userstartup}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "--background"; Tasks: startup
+
+[Run]
+Filename: "{app}\{#AppExe}"; Description: "Open {#AppName}"; Flags: nowait postinstall skipifsilent
+; After the app has updated itself
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: ReopenAs('window')
+Filename: "{app}\{#AppExe}"; Parameters: "--background"; Flags: nowait; Check: ReopenAs('background')
+
+[Code]
+function ReopenAs(How: String): Boolean;
+begin
+  Result := CompareText(ExpandConstant('{param:REOPEN|}'), How) = 0;
+end;
+
+procedure CloseRunningCopy;
+var
+  Code: Integer;
+begin
+  if FileExists(ExpandConstant('{app}\{#AppExe}')) then
+    Exec(ExpandConstant('{app}\{#AppExe}'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+{ Windows won't open a running program for writing, so this tells when the
+  old copy has really gone. }
+function ProgramIsFree: Boolean;
+var
+  Name: String;
+  Stream: TFileStream;
+begin
+  Result := True;
+  Name := ExpandConstant('{app}\{#AppExe}');
+  if not FileExists(Name) then
+    exit;
+  try
+    Stream := TFileStream.Create(Name, fmOpenReadWrite);
+    Stream.Free;
+  except
+    Result := False;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Tries: Integer;
+begin
+  Result := '';
+  CloseRunningCopy;
+  for Tries := 1 to 60 do
+  begin
+    if ProgramIsFree then
+      exit;
+    Sleep(250);
+  end;
+  { Stops here, with the old version untouched. }
+  Result := '{#AppName} is still running. Right-click its tray icon, choose Quit, then try again.';
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Data: String;
+begin
+  if Step = usUninstall then
+    CloseRunningCopy;
+  Data := ExpandConstant('{userappdata}\{#AppName}');
+  if (Step = usPostUninstall) and DirExists(Data) and not UninstallSilent then
+    if MsgBox('Also remove your settings and Spotify sign-in?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    begin
+      { Only the files the app makes. }
+      DeleteFile(Data + '\config.json');
+      DeleteFile(Data + '\config.broken.json');
+      DeleteFile(Data + '\spotify_token.bin');
+      DeleteFile(Data + '\log.txt');
+      DelTree(Data + '\updates', True, True, True);
+      RemoveDir(Data);
+    end;
+end;

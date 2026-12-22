@@ -1,0 +1,230 @@
+import asyncio
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from rl_music_overlay.chords import (
+    BUTTONS,
+    KEYS,
+    ChordDetector,
+    ChordRecorder,
+    chord_label,
+    find_conflict,
+)
+from rl_music_overlay.config import Config, default_bindings, default_keyboard_bindings
+from rl_music_overlay.media import MediaController, PlaybackStatus, Track
+
+
+def test_combo_fires_once_until_pressed_again():
+    d = ChordDetector(default_bindings())
+    assert d.update({"back"}) is None
+    assert d.update({"back", "rb"}) == "next"
+    assert d.update({"back", "rb", "a"}) is None
+    assert d.update({"back"}) is None
+    assert d.update({"back", "rb"}) == "next"
+
+
+def test_combo_works_while_driving():
+    d = ChordDetector(default_bindings())
+    d.update({"rt", "b"})
+    d.update({"rt", "b", "back"})
+    assert d.update({"rt", "b", "back", "lb"}) == "previous"
+
+
+def test_empty_binding_never_fires():
+    d = ChordDetector({"next": []})
+    assert d.update({"a"}) is None
+    assert d.update(set()) is None
+
+
+def test_recorder_collects_combo_and_ignores_held_buttons():
+    r = ChordRecorder(already_down={"rt"})
+    assert r.update({"rt", "back"}) is None
+    assert r.update({"rt", "back", "x"}) is None
+    assert r.update({"rt", "x"}) is None
+    assert r.update({"rt"}) == {"back", "x"}
+
+
+def test_overlapping_combos_are_conflicts():
+    bindings = default_bindings()
+    assert find_conflict("next", ["back"], bindings) == "previous"
+    assert find_conflict("next", ["back", "lb", "a"], bindings) == "previous"
+    assert find_conflict("next", ["back", "a"], bindings) is None
+    assert find_conflict("next", [], bindings) is None
+
+
+def test_chord_label():
+    assert chord_label(["rb", "back"]) == "View / Share  +  RB / R1"
+    assert chord_label([]) == "Not set"
+
+
+def test_config_round_trip(tmp_path):
+    path = tmp_path / "config.json"
+    cfg = Config(position="bottom_left", bindings={**default_bindings(), "next": ["paddle1"]})
+    cfg.save(path)
+    assert Config.load(path) == cfg
+
+
+def test_keyboard_binds_are_separate():
+    old = Config.from_dict({"bindings": {"next": ["a"]}})  # saved before keyboard support
+    assert old.bindings["next"] == ["a"]
+    assert old.keyboard_bindings == default_keyboard_bindings()
+    mixed = Config.from_dict(
+        {"bindings": {"next": ["key_a"]}, "keyboard_bindings": {"next": ["a"], "previous": ["key_a"]}}
+    )
+    assert mixed.bindings == default_bindings()
+    assert mixed.keyboard_bindings == {**default_keyboard_bindings(), "previous": ["key_a"]}
+    assert not set(BUTTONS) & set(KEYS)
+    assert chord_label(["key_f9", "key_ctrl"]) == "Ctrl  +  F9"
+
+
+def test_bad_config_falls_back_to_defaults(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text("{oops")
+    assert Config.load(path) == Config()
+    assert (tmp_path / "config.broken.json").read_text() == "{oops"
+
+    cfg = Config.from_dict(
+        {"bindings": {"next": ["nope"]}, "mode": [], "scale": 9999, "opacity": "x"}
+    )
+    assert cfg == Config(scale=200)
+
+
+class FakeMedia(MediaController):
+    """Player that restarts the song on the first "previous"."""
+
+    def __init__(self, position):
+        super().__init__()
+        self.song, self.position, self.presses = 5, position, 0
+
+    async def _read_track(self, with_art=True):
+        return Track(f"song {self.song}", "", "app", True, self.position, 200, time.monotonic())
+
+    async def _command(self, action):
+        self.presses += 1
+        if self.position > 3:
+            self.position = 0
+        else:
+            self.song -= 1
+        return True
+
+
+@pytest.mark.parametrize("position, presses", [(60, 2), (1, 1)])
+def test_previous_goes_back_exactly_one_song(position, presses):
+    media = FakeMedia(position)
+    asyncio.run(media._send("previous"))
+    assert (media.song, media.presses) == (4, presses)
+
+
+def test_previous_only_restarts_when_option_is_off():
+    media = FakeMedia(60)
+    media.force_previous = False
+    asyncio.run(media._send("previous"))
+    assert (media.song, media.presses) == (5, 1)
+
+
+class FakeSession:
+    """Stands in for one player in Windows' media controls."""
+
+    def __init__(self, app, title, playing=True):
+        self.source_app_user_model_id, self.title, self.playing = app, title, playing
+        self.skips = 0
+
+    async def try_get_media_properties_async(self):
+        return SimpleNamespace(title=self.title, artist="", thumbnail=None)
+
+    def get_playback_info(self):
+        status = PlaybackStatus.PLAYING if self.playing else PlaybackStatus.PAUSED
+        return SimpleNamespace(playback_status=status)
+
+    def get_timeline_properties(self):
+        return None
+
+    async def try_skip_next_async(self):
+        self.skips += 1
+        return True
+
+
+def test_clear_waits_for_the_next_song_that_starts():
+    browser, spotify = FakeSession("chrome", "Old video"), FakeSession("spotify", "Song", False)
+    media, sessions = MediaController(), [browser, spotify]
+    media._manager = SimpleNamespace(
+        get_sessions=lambda: sessions, get_current_session=lambda: sessions[0]
+    )
+
+    async def title():
+        track = await media._read_track()
+        return track and track.title
+
+    async def scenario():
+        assert await title() == "Old video"
+        await media._clear()
+        for _ in range(10):  # still playing, still hidden
+            assert await title() is None
+        assert media.waiting
+        await media._send("next")
+        assert browser.skips == 0  # cleared songs aren't touched
+
+        spotify.playing = True  # a cleared, paused song is started
+        assert await title() == "Song" and not media.waiting
+        await media._send("next")
+        assert (browser.skips, spotify.skips) == (0, 1)
+
+        await media._clear()
+        browser.title = "New video"  # the next song in the same player
+        assert await title() == "New video"
+
+        await media._clear()
+        sessions.remove(browser)  # closed, then the same song opened again
+        for _ in range(5):
+            assert await title() is None
+        sessions.append(browser)
+        assert await title() == "New video"
+
+    asyncio.run(scenario())
+
+
+def test_game_chat_blocks_until_closed():
+    from rl_music_overlay.typing_guard import CHAT_SECONDS, ChatTracker
+
+    now, focused = [0.0], [True]
+    chat = ChatTracker(lambda: focused[0], lambda: now[0])
+    T, ENTER, ESC = 0x54, 0x0D, 0x1B
+
+    def tap(key):
+        chat.update(frozenset({key}))
+        chat.update(frozenset())
+
+    for close in (ENTER, ESC):
+        tap(T)
+        assert chat.open
+        now[0] += 10
+        tap(T)  # a "t" in the message
+        assert chat.open
+        tap(close)
+        assert not chat.open
+    focused[0] = False
+    tap(T)
+    assert not chat.open  # typed in some other program
+    focused[0] = True
+    tap(T)
+    now[0] += CHAT_SECONDS + 1
+    assert not chat.open  # never stuck
+
+
+def test_typing_only_blocks_keyboard():
+    from types import SimpleNamespace
+
+    from rl_music_overlay.app import App
+
+    def typing(in_game, in_chat, elsewhere, enabled=True):
+        app = SimpleNamespace(
+            config=SimpleNamespace(ignore_while_typing=enabled),
+            typing=SimpleNamespace(typing=lambda: elsewhere),
+        )
+        return App._is_typing(app, in_game, in_chat)
+
+    assert typing(True, True, False) and typing(False, False, True)
+    assert not typing(True, False, True)  # the game itself is never asked
+    assert not typing(True, True, True, enabled=False)
