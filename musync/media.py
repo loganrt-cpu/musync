@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtGui import QImage
 from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
 )
@@ -22,13 +23,16 @@ from winrt.windows.media.control import (
 )
 from winrt.windows.storage.streams import Buffer, InputStreamOptions
 
-from .win32 import press_media_key
+from . import sources
+from .party.matching import Song, score
+from .win32 import press_media_key, youtube_windows
 
 POLL_SECONDS = 0.5
 RESTART_AFTER = 2.5  # past this many seconds, "previous" usually restarts the song
 ART_ATTEMPTS = 8  # players often publish the cover a moment after the title
 MAX_ART_BYTES = 10_000_000
 FORGET_AFTER = 4  # polls a cleared song must be gone before it counts as new
+RECHECK_SECONDS = 3.0  # how long a guess about what a browser plays is trusted
 NOT_PLAYING = (PlaybackStatus.PAUSED, PlaybackStatus.STOPPED, PlaybackStatus.CLOSED)
 
 
@@ -71,6 +75,11 @@ class MediaController(QObject):
         self.force_previous = force_previous
         self.waiting = False  # cleared, and no new song has started yet
         self._cleared: dict[tuple[str, str, str], Cleared] = {}
+        # Asks the browser extension for the songs in music tabs, as a future.
+        self.music_tabs = None
+        self._videos: set[str] = set()  # browsers playing an ordinary video now
+        self._verdicts: dict[tuple, tuple[bool, float]] = {}  # is a video, until when
+        self._unsure: dict[tuple, float] = {}  # since when
         self._manager = None
         self._art_key: tuple | None = None
         self._art: bytes | None = None
@@ -121,17 +130,73 @@ class MediaController(QObject):
         if self._manager is None:
             self._manager = await SessionManager.request_async()
         wanted = self.preferred_player.lower()
-        sessions = await self._fresh_sessions() if self._cleared else self._manager.get_sessions()
+        sessions = await (self._fresh_sessions() if self._cleared else self._sessions())
         self.waiting = bool(self._cleared) and not sessions
         if wanted:
             for session in sessions:
                 if wanted in session.source_app_user_model_id.lower():
                     return session
-        if self._cleared:
-            # Windows' "current" one may be a song that was cleared.
+        current = self._manager.get_current_session()
+        if self._cleared or (current and current.source_app_user_model_id in self._videos):
+            # Windows' "current" one may be a video, or a song that was cleared.
             playing = (s for s in sessions if self._status(s) == PlaybackStatus.PLAYING)
             return next(playing, sessions[0] if sessions else None)
-        return self._manager.get_current_session()
+        return current
+
+    # Ordinary videos are none of our business
+
+    async def _sessions(self) -> list:
+        """Every player Windows knows about, without browsers playing a video."""
+        sessions, videos = [], set()
+        for session in self._manager.get_sessions():
+            app = session.source_app_user_model_id
+            if sources.is_browser(app) and await self._plays_video(session):
+                videos.add(app)
+            else:
+                sessions.append(session)
+        self._videos = videos
+        return sessions
+
+    async def _plays_video(self, session) -> bool:
+        try:
+            props = await session.try_get_media_properties_async()
+        except OSError:
+            return False  # closing
+        if not props or not props.title:
+            return False
+        key, now = (session.source_app_user_model_id, props.title, props.artist), time.monotonic()
+        video, until = self._verdicts.get(key, (False, 0.0))
+        if now < until:
+            return video
+        verdict = sources.judge(
+            props.title,
+            props.artist,
+            props.album_title,
+            _picture_size(await _read_picture(props.thumbnail)),
+            youtube_windows(),
+        )
+        if verdict == sources.WIDE_ART:
+            in_tab = await self._in_music_tab(Song(props.title, props.artist))
+            verdict = sources.MUSIC if in_tab else sources.VIDEO
+        if verdict == sources.UNSURE:
+            # Usually the cover is about to come. Don't flash a video meanwhile.
+            return now - self._unsure.setdefault(key, now) < RECHECK_SECONDS
+        self._unsure.clear()
+        if len(self._verdicts) > 200:
+            self._verdicts.clear()
+        # A picture can still be the last song's, so only firm evidence lasts.
+        until = float("inf") if verdict == sources.MUSIC else now + RECHECK_SECONDS
+        self._verdicts[key] = (verdict == sources.VIDEO, until)
+        return verdict == sources.VIDEO
+
+    async def _in_music_tab(self, song: Song) -> bool:
+        if self.music_tabs is None:
+            return False
+        try:
+            tabs = await asyncio.wait_for(asyncio.wrap_future(self.music_tabs()), 1.5)
+        except Exception:  # no answer is as good as no tab
+            return False
+        return any(song.title == tab.title or score(song, tab) > 0.7 for tab in tabs)
 
     @staticmethod
     def _status(session) -> PlaybackStatus | None:
@@ -141,7 +206,7 @@ class MediaController(QObject):
     async def _songs(self) -> list[tuple]:
         """Every (session, song key) Windows knows about."""
         songs = []
-        for session in self._manager.get_sessions():
+        for session in await self._sessions():
             try:
                 props = await session.try_get_media_properties_async()
             except OSError:
@@ -233,26 +298,15 @@ class MediaController(QObject):
         if self._art is not None or self._art_tries >= ART_ATTEMPTS:
             return
         self._art_tries += 1
-        if thumbnail is None:
-            return
-        try:
-            stream = await thumbnail.open_read_async()
-            try:
-                if 0 < stream.size <= MAX_ART_BYTES:
-                    buffer = Buffer(stream.size)
-                    await stream.read_async(buffer, stream.size, InputStreamOptions.READ_AHEAD)
-                    self._art = bytes(buffer) or None
-            finally:
-                stream.close()
-        except OSError:
-            pass  # cover not ready yet; tried again on the next poll
+        self._art = await _read_picture(thumbnail)  # not ready yet? tried again next poll
 
     async def _send(self, action: str) -> None:
         try:
             before = await self._read_track(with_art=False)
-            if before is None and self.waiting:
-                return  # don't touch the songs that were cleared
-            if not await self._command(action) and action != "pause":
+            if before is None and (self.waiting or self._videos):
+                return  # don't touch the songs that were cleared, or a video
+            # A media key goes to whatever Windows picks, which could be a video.
+            if not await self._command(action) and action != "pause" and not self._videos:
                 press_media_key(action)
             if action == "previous" and self.force_previous and before:
                 await self._ensure_previous(before)
@@ -282,3 +336,25 @@ class MediaController(QObject):
             if now is None or now.key != before.key:
                 return
         await self._command("previous")
+
+
+async def _read_picture(thumbnail) -> bytes | None:
+    if thumbnail is None:
+        return None
+    try:
+        stream = await thumbnail.open_read_async()
+        try:
+            if not 0 < stream.size <= MAX_ART_BYTES:
+                return None
+            buffer = Buffer(stream.size)
+            await stream.read_async(buffer, stream.size, InputStreamOptions.READ_AHEAD)
+            return bytes(buffer) or None
+        finally:
+            stream.close()
+    except OSError:
+        return None
+
+
+def _picture_size(data: bytes | None) -> tuple[int, int] | None:
+    image = QImage.fromData(data) if data else QImage()
+    return None if image.isNull() else (image.width(), image.height())

@@ -14,6 +14,7 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 
 user32.GetForegroundWindow.restype = wintypes.HWND
 user32.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+user32.IsWindowVisible.argtypes = (wintypes.HWND,)
 user32.MonitorFromWindow.argtypes = (wintypes.HWND, wintypes.DWORD)
 user32.MonitorFromWindow.restype = wintypes.HMONITOR
 user32.SetWindowPos.argtypes = (
@@ -57,10 +58,30 @@ KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP = 0x1, 0x2
 MEDIA_KEYS = {"next": 0xB0, "previous": 0xB1, "play_pause": 0xB3}
 
 
-def foreground_title() -> str:
+def window_title(hwnd: int | None) -> str:
     title = ctypes.create_unicode_buffer(256)
-    user32.GetWindowTextW(user32.GetForegroundWindow(), title, len(title))
+    user32.GetWindowTextW(hwnd, title, len(title))
     return title.value
+
+
+def foreground_title() -> str:
+    return window_title(user32.GetForegroundWindow())
+
+
+def youtube_windows() -> list[str]:
+    """Titles of open windows that mention YouTube, such as a browser's front tab."""
+    titles: list[str] = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def look(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            title = window_title(hwnd)
+            if "YouTube" in title:
+                titles.append(title)
+        return True
+
+    user32.EnumWindows(look, 0)
+    return titles
 
 
 def game_in_front(windowed_title: str = "") -> int | None:

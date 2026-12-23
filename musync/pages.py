@@ -48,7 +48,6 @@ from .now_playing import NowPlaying
 from .party.browser import SITES
 from .party.engine import PartyView
 from .party.spotify import REDIRECT_URI
-from .paths import EXTENSION_DIR
 from .placement import PRESETS, preset_at, to_fraction
 from .theme import Card, Dropdown, Hero, SettingRow, Slider, Switch, divider, set_property
 
@@ -555,6 +554,7 @@ class ScreenPreview(QWidget):
     def __init__(self, config: Config) -> None:
         super().__init__()
         self._config = config
+        self.game = ""  # whose position is shown; "" for the usual one
         self._grab: QPointF | None = None
         self.draw_overlay: Callable[[QPainter], None] | None = None
         self.setFixedHeight(340)
@@ -574,9 +574,10 @@ class ScreenPreview(QWidget):
 
     def card(self) -> QRectF:
         room, factor = self._room(), self._factor()
+        x, y = self._config.position(self.game)
         return QRectF(
-            self.MARGIN + room.width() * self._config.overlay_x,
-            self.MARGIN + room.height() * self._config.overlay_y,
+            self.MARGIN + room.width() * x,
+            self.MARGIN + room.height() * y,
             408 * factor,
             132 * factor,
         )
@@ -612,8 +613,8 @@ class ScreenPreview(QWidget):
         if step is None:
             super().keyPressEvent(event)
             return
-        x, y = self._config.overlay_x + step[0], self._config.overlay_y + step[1]
-        self.moved.emit(to_fraction(x, 1), to_fraction(y, 1))
+        x, y = self._config.position(self.game)
+        self.moved.emit(to_fraction(x + step[0], 1), to_fraction(y + step[1], 1))
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -625,7 +626,7 @@ class ScreenPreview(QWidget):
         clip.addRoundedRect(screen, 10, 10)
         p.setClipPath(clip)
         self._paint_scene(p, screen)
-        x, y = self._config.overlay_x, self._config.overlay_y
+        x, y = self._config.position(self.game)
         if self._grab is not None:  # show what it has snapped to
             p.setPen(QPen(theme.faded(accent, 200), 1.5, Qt.PenStyle.DashLine))
             card = self.card()
@@ -685,7 +686,11 @@ class ScreenPreview(QWidget):
             p.drawPath(ridge)
 
 
+MAX_GAMES = 100
+
+
 class OverlayPage(Page):
+    editing_changed = pyqtSignal(str)  # the game whose position is shown, or ""
     moving_changed = pyqtSignal(bool)  # drag the real card on the screen
 
     def __init__(self, config: Config) -> None:
@@ -700,6 +705,8 @@ class OverlayPage(Page):
         self.preview = ScreenPreview(config)
         self.preview.moved.connect(self.move_to)
         box.addWidget(self.preview)
+        box.addSpacing(6)
+        box.addWidget(self._build_games())
         self.body.addWidget(card)
         self._spots = Dropdown()
         self._spots.setFixedWidth(250)
@@ -735,21 +742,79 @@ class OverlayPage(Page):
         )
         assert set(MODES) == {"popup", "always"}
         self.config_changed.connect(self.preview.update)
+        self.config_changed.connect(self._show_own)
         self.body.addStretch(1)
         self._show_spot()
+        self._show_own()
+
+    # Games
+
+    def _build_games(self) -> SettingRow:
+        self._games = Dropdown()
+        self._games.setFixedWidth(250)
+        self._games.addItem("All games", "")
+        for game in sorted(self.config.game_positions, key=str.casefold):
+            self._games.addItem(game, game)
+        self._games.setAccessibleName("Game")
+        self._games.currentIndexChanged.connect(self._pick_game)
+        self._reset = QPushButton("Use the usual one", objectName="quiet")
+        self._reset.setToolTip("Forget this game's own position")
+        self._reset.clicked.connect(self._forget_game)
+        holder = QWidget()
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.addWidget(self._reset)
+        line.addWidget(self._games)
+        row = SettingRow("Position for", "", holder)
+        self._games_note = row.findChildren(QLabel)[1]
+        return row
+
+    def see_game(self, game: str) -> None:
+        """Offer a game that was just opened."""
+        if self._games.findData(game) < 0 and self._games.count() <= MAX_GAMES:
+            self._games.addItem(game, game)
+            self._show_own()
+
+    def _pick_game(self, _index: int) -> None:
+        self.preview.game = self._games.currentData()
+        self.preview.update()
+        self._show_spot()
+        self._show_own()
+        self.editing_changed.emit(self.preview.game)
+
+    def _forget_game(self) -> None:
+        if self.config.game_positions.pop(self.preview.game, None) is not None:
+            self.config_changed.emit()
+            self._show_spot()
+
+    def _show_own(self) -> None:
+        game = self.preview.game
+        own = game in self.config.game_positions
+        self._reset.setVisible(own)
+        if own:
+            note = f"{game} has its own position."
+        elif game:
+            note = f"Move the card to give {game} its own position."
+        elif self._games.count() > 1:
+            note = "Pick a game to give it its own position."
+        else:
+            note = "Open a game while Musync is running, and you can pick it here."
+        self._games_note.setText(note)
+
+    # Position
 
     def move_to(self, x: float, y: float) -> None:
-        if (x, y) != (self.config.overlay_x, self.config.overlay_y):
-            self.config.overlay_x, self.config.overlay_y = x, y
+        if (x, y) != self.config.position(self.preview.game):
+            self.config.set_position(self.preview.game, x, y)
             self.config_changed.emit()
         self._show_spot()
 
     def _pick_spot(self, _index: int) -> None:
         spot = self._spots.currentData()
-        self.move_to(*(PRESETS[spot] if spot else (self.config.overlay_x, self.config.overlay_y)))
+        self.move_to(*(PRESETS[spot] if spot else self.config.position(self.preview.game)))
 
     def _show_spot(self) -> None:
-        spot = preset_at(self.config.overlay_x, self.config.overlay_y)
+        spot = preset_at(*self.config.position(self.preview.game))
         self._spots.setCurrentIndex(self._spots.findData(spot) if spot else len(POSITIONS))
 
     def _on_moving(self, on: bool) -> None:
@@ -770,6 +835,7 @@ class OverlayPage(Page):
 
 
 class ConnectionsPage(Page):
+    install_requested = pyqtSignal()
     spotify_connect = pyqtSignal()
     spotify_disconnect = pyqtSignal()
 
@@ -838,18 +904,16 @@ class ConnectionsPage(Page):
         setup = QVBoxLayout(self._browser_setup)
         setup.setContentsMargins(0, 0, 0, 0)
         setup.addWidget(
-            self._steps(
-                [
-                    "Open your browser's extensions page (chrome://extensions) and turn on "
-                    "Developer mode.",
-                    "Click Load unpacked and choose this app's browser_extension folder.",
-                    "Open YouTube Music or SoundCloud in a tab and press play once.",
-                ]
+            QLabel(
+                "Takes about a minute. If you've added it already, open your browser and it "
+                "links by itself.",
+                objectName="muted",
+                wordWrap=True,
             )
         )
-        copy = QPushButton(icons.icon("copy", size=16), " Copy folder path")
-        copy.clicked.connect(lambda: copy_text(copy, str(EXTENSION_DIR)))
-        setup.addWidget(copy, 0, Qt.AlignmentFlag.AlignLeft)
+        install = QPushButton("Install extension", objectName="primary")
+        install.clicked.connect(self.install_requested)
+        setup.addWidget(install, 0, Qt.AlignmentFlag.AlignLeft)
         box.addWidget(self._browser_setup)
         return card
 

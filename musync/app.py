@@ -25,6 +25,7 @@ from .updates import Updater, install_at_start
 
 # The name predates "Musync" and stays, so that older copies notice newer ones.
 # The override lets a test run beside the real app.
+OFFER_AFTER_MS = 6000  # time for an extension that's there already to link
 LAUNCH_SECONDS = 90.0  # an update found this soon after opening installs itself
 INSTANCE_NAME = os.environ.get("RL_MUSIC_OVERLAY_INSTANCE", "rl-music-overlay")
 
@@ -37,6 +38,8 @@ class App(QObject):
             self.config.back_up()
         self._opened = time.monotonic()
         self._in_party = False
+        self._has_service = False  # something here can play a party's songs
+        self._offered = False
         self.detectors = {
             "controller": ChordDetector(self.config.bindings),
             "keyboard": ChordDetector(self.config.keyboard_bindings),
@@ -48,6 +51,7 @@ class App(QObject):
         self.updater = Updater(self.config.auto_update)
         self.media = MediaController(self.config.preferred_player, self.config.force_previous)
         self.party = PartyEngine(self.config)
+        self.media.music_tabs = self.party.music_tabs
         self.overlay = Overlay(self.config)
         self.window = MainWindow(self.config)
         self.window.overlay.preview.draw_overlay = self.overlay.draw
@@ -85,6 +89,8 @@ class App(QObject):
         self.media.cleared.connect(self.window.home.show_cleared)
         placing = self.window.overlay
         placing.moving_changed.connect(self.overlay.set_moving)
+        placing.editing_changed.connect(self.overlay.set_editing)
+        self.overlay.game_seen.connect(placing.see_game)
         self.overlay.moved.connect(placing.move_to)
         self.overlay.moving_ended.connect(placing.stop_moving)
 
@@ -129,6 +135,16 @@ class App(QObject):
         self.window.showNormal()
         self.window.raise_()
         self.window.activateWindow()
+        if self.config.offer_extension and not self._offered:
+            QTimer.singleShot(OFFER_AFTER_MS, self._offer_extension)
+
+    def _offer_extension(self) -> None:
+        """Once per launch, and only while the player is looking at the app."""
+        wanted = self.config.offer_extension and not (self._has_service or self._in_party)
+        if self._offered or not wanted or not self.window.isActiveWindow():
+            return
+        self._offered = True
+        self.window.open_setup(offered=True)
 
     def _update(self) -> None:
         if self.updater.install(background=not self.window.isVisible()):
@@ -194,6 +210,7 @@ class App(QObject):
 
     def _on_party(self, view: PartyView) -> None:
         self._in_party = bool(view.code)
+        self._has_service = view.extension or view.spotify
         self.window.show_party(view)
         self.overlay.set_party(view)
 

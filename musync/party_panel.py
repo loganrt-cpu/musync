@@ -45,7 +45,8 @@ class Row(QFrame):
 
 class SongRow(Row):
     def __init__(self, song: Song, detail: str, button: QPushButton, number: int = 0) -> None:
-        super().__init__(Tile(song.title + song.artist, 40), song.title, detail)
+        tile = Tile(song.title + song.artist, 40, cover=song.cover)
+        super().__init__(tile, song.title, detail)
         if number:
             label = QLabel(str(number), objectName="small", alignment=Qt.AlignmentFlag.AlignCenter)
             label.setFixedWidth(20)

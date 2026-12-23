@@ -66,6 +66,8 @@ class Config:
     popup_seconds: int = 4
     overlay_x: float = 1.0  # 0 is the left edge of the screen, 1 the right
     overlay_y: float = 0.0  # 0 is the top, 1 the bottom
+    # Games with a position of their own, by name (games.py): [x, y]
+    game_positions: dict[str, list[float]] = field(default_factory=dict)
     opacity: int = 95  # percent
     scale: int = 100  # percent
     only_in_game: bool = True
@@ -80,6 +82,9 @@ class Config:
     # Full-screen games are recognised by themselves. This is for one played in
     # a window: how its title starts.
     game_window_title: str = ""
+
+    # Offer to set up the browser extension at launch, until it has linked once
+    offer_extension: bool = True
 
     # Parties
     party_name: str = ""
@@ -123,7 +128,7 @@ class Config:
                 setattr(cfg, name, min(high, max(low, value)))
         for name in (
             "only_in_game", "ignore_while_typing", "force_previous", "party_open_control",
-            "auto_update",
+            "auto_update", "offer_extension",
         ):  # fmt: skip
             if isinstance(raw.get(name), bool):
                 setattr(cfg, name, raw[name])
@@ -131,9 +136,15 @@ class Config:
         if isinstance(old, str) and old in PRESETS:
             cfg.overlay_x, cfg.overlay_y = PRESETS[old]
         for name in ("overlay_x", "overlay_y"):
-            value = raw.get(name)
-            if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
-                setattr(cfg, name, min(1.0, max(0.0, float(value))))
+            value = _fraction(raw.get(name))
+            if value is not None:
+                setattr(cfg, name, value)
+        positions = raw.get("game_positions")
+        for game, spot in positions.items() if isinstance(positions, dict) else ():
+            if isinstance(spot, list) and len(spot) == 2:
+                x, y = map(_fraction, spot)
+                if game and x is not None and y is not None:
+                    cfg.game_positions[game] = [x, y]
         for name in ("preferred_player", "party_name", "spotify_client_id", "game_window_title"):
             if isinstance(raw.get(name), str):
                 setattr(cfg, name, raw[name].strip())
@@ -141,6 +152,17 @@ class Config:
         if isinstance(broker, str) and broker.strip():
             cfg.party_broker = broker.strip()
         return cfg
+
+    def position(self, game: str = "") -> tuple[float, float]:
+        """Where the overlay goes in a game; "" is every game without its own spot."""
+        x, y = self.game_positions.get(game, (self.overlay_x, self.overlay_y))
+        return x, y
+
+    def set_position(self, game: str, x: float, y: float) -> None:
+        if game:
+            self.game_positions[game] = [x, y]
+        else:
+            self.overlay_x, self.overlay_y = x, y
 
     @classmethod
     def load(cls, path: Path = CONFIG_PATH) -> "Config":
@@ -176,6 +198,12 @@ class Config:
             file.flush()
             os.fsync(file.fileno())  # or a power cut could leave an empty file
         os.replace(tmp, path)
+
+
+def _fraction(value) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+        return min(1.0, max(0.0, float(value)))
+    return None
 
 
 def _backup(path: Path) -> Path:

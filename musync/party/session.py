@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from .. import __version__
 from .follower import Status, Target
-from .matching import Song
+from .matching import Song, cover_address
 from .protocol import ClockSync, Sealer
 from .queue import MAX_ITEMS, HostState, PartyQueue, QueueItem
 from .steady import Steady
@@ -50,7 +50,8 @@ def _number(value) -> float:
 
 
 def _pack(song: Song) -> dict:
-    return {"title": song.title, "artist": song.artist, "duration": song.duration}
+    packed = {"title": song.title, "artist": song.artist, "duration": song.duration}
+    return {**packed, "cover": song.cover} if song.cover else packed
 
 
 def _song(raw) -> Song | None:
@@ -60,6 +61,7 @@ def _song(raw) -> Song | None:
         _text(raw["title"], 200),
         _text(raw.get("artist"), 200),
         max(0.0, _number(raw.get("duration"))),
+        cover=cover_address(raw.get("cover")),
     )
 
 

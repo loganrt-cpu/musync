@@ -22,6 +22,7 @@ from .media import Track
 from .pages import ConnectionsPage, ControlsPage, HomePage, OverlayPage
 from .party.engine import PartyView
 from .party_panel import PartyPage
+from .setup_dialog import SetupDialog
 from .theme import OneLine
 
 PAGES = {
@@ -122,6 +123,9 @@ class MainWindow(QWidget):
             self._pages.addWidget(page)
             page.config_changed.connect(self._on_config_changed)
 
+        self._setup: SetupDialog | None = None
+        self._linked = False
+        self.connections.install_requested.connect(self.open_setup)
         self.home.open_page.connect(self.open)
         self.home.action_requested.connect(self.action_requested)
         self.party.open_page.connect(self.open)
@@ -213,7 +217,28 @@ class MainWindow(QWidget):
         self.party.set_track(track, cover)
         self.overlay.set_track(track, cover)
 
+    def open_setup(self, offered: bool = False) -> SetupDialog:
+        """Help with adding the browser extension."""
+        if self._setup is None:
+            self._setup = SetupDialog(self, offered)
+            self._setup.never_again.connect(self._stop_offering)
+            self._setup.destroyed.connect(self._forget_setup)
+            self._setup.set_linked(self._linked)
+        self._setup.open()
+        return self._setup
+
+    def _forget_setup(self) -> None:
+        self._setup = None
+
+    def _stop_offering(self) -> None:
+        self.connections.set_option("offer_extension", False)
+
     def show_party(self, view: PartyView) -> None:
+        self._linked = view.extension
+        if view.extension:
+            self._stop_offering()
+            if self._setup:
+                self._setup.set_linked(True)
         self.home.show_party(view)
         self.party.show_view(view)
         self.connections.show_view(view)

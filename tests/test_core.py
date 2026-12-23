@@ -165,12 +165,16 @@ def test_previous_only_restarts_when_option_is_off():
 class FakeSession:
     """Stands in for one player in Windows' media controls."""
 
+    album = "An album"
+
     def __init__(self, app, title, playing=True):
         self.source_app_user_model_id, self.title, self.playing = app, title, playing
         self.skips = 0
 
     async def try_get_media_properties_async(self):
-        return SimpleNamespace(title=self.title, artist="", thumbnail=None)
+        return SimpleNamespace(
+            title=self.title, artist="", album_title=self.album, thumbnail=None
+        )
 
     def get_playback_info(self):
         status = PlaybackStatus.PLAYING if self.playing else PlaybackStatus.PAUSED

@@ -120,6 +120,10 @@ const soundcloud = {
         title: link.textContent.trim(),
         artist: item.querySelector(".soundTitle__username")?.textContent.trim() || "",
         duration: length > 0 ? length / 1000 : 0,
+        // Only filled in for results that are on screen
+        cover: item
+          .querySelector(".sc-artwork[style*='background-image']")
+          ?.style.backgroundImage.match(/https:[^"')]+/)?.[0],
       });
     }
     return { songs, empty: !!document.querySelector(".searchList__empty, .search__empty") };

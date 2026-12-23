@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Musync Link",
-  "version": "1.0",
+  "version": "1.1",
   "description": "Lets Musync parties play songs in your open YouTube Music or SoundCloud tab.",
   "minimum_chrome_version": "121",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs3oCQjr9uNuSHZiu/O4r5eh93r4aK3wuocA0fIEiDNHQbIHcFLGfAKsxerRSdQW3mvtTgJWGASgkDGIlphYrNG06rFlgHzbjQ+mCXrw90xQbTJZ+cvQ4Zcj2wFf2P85maQYSS7lH4S3MEDNAYKumi73NR5kHS9HVoNEtpvMNk/6PCeATH/+P2t93XFTweZPHC5W06aPgAYHO2VcJpamGHKf8LKVMxPb9lKZEgu7YgEgHv+1pPgmw9qX+u3UzXZblHPfOkzvPElRVgGpHZB+cwh4V++PP1I4Rqw7sUH09PkkZa0ziZmN+H2WKgoAV5SWO0GcSOfoWV1PaJPeJteLniwIDAQAB",

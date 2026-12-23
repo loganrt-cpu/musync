@@ -9,6 +9,7 @@ It was called RL Music Overlay up to version 2.1.
 
 It works with Spotify and any other player that shows up in Windows' media
 controls (Apple Music, browsers, and so on). No login or API key is needed.
+Ordinary YouTube videos are [left alone](#youtube-music-but-not-youtube).
 
 ## Install
 
@@ -87,6 +88,18 @@ starts, in any player. Pausing a cleared song and playing it again counts too.
 Clearing doesn't stop your music, and the other buttons leave cleared songs
 alone.
 
+### YouTube Music, but not YouTube
+
+Windows says that a browser is playing something, but not on which site. The
+app tells them apart by the page's title and by the picture: songs have square
+covers and videos wide ones. A video isn't shown, and your buttons don't touch
+it. The same goes for other sites with wide pictures.
+
+Music videos on YouTube Music are wide too. Those are recognised when the
+[browser extension](#browser-extension) is linked or the YouTube Music tab is in
+front. A browser only reports one tab at a time, so while a video plays, music
+in another tab of the same browser can't be controlled.
+
 ## Parties
 
 Friends can listen together from one shared queue, each on their own music
@@ -113,8 +126,8 @@ still share what their own player is playing.
 
 | Service       | What you need                                                      |
 | ------------- | ------------------------------------------------------------------ |
-| YouTube Music | The browser link (below) and a tab with YouTube Music open         |
-| SoundCloud    | The browser link and a SoundCloud tab, signed in                   |
+| YouTube Music | The browser extension (below) and a tab with YouTube Music open         |
+| SoundCloud    | The browser extension and a SoundCloud tab, signed in                   |
 | Spotify       | Premium, a Client ID (below), and the Spotify app already open     |
 
 The app never opens a music app, tab or window. If something needs to be open,
@@ -124,13 +137,18 @@ page once, when you click **Connect**.)
 By default everyone's skip, back and pause buttons control the party. The host
 can turn that off; adding and removing songs is always open to everyone.
 
-### Browser link
+### Browser extension
 
 Works in Chrome, Edge, Brave and other Chromium browsers, not Firefox.
 
+The app offers to set this up when it opens, and there's an **Install
+extension** button on the Connections page. Browsers don't let a program add an
+extension by itself, so it opens your browser, copies what you need to paste,
+and notices when the extension is there. By hand:
+
 1. Open the browser's extensions page (`chrome://extensions`).
 2. Turn on **Developer mode** and click **Load unpacked**.
-3. Pick this repo's `browser_extension` folder.
+3. Pick the `browser_extension` folder, next to `Musync.exe` or in this repo.
 4. Open YouTube Music or SoundCloud and press play on anything once. Browsers
    block sound from tabs you haven't clicked in yet.
 
@@ -166,7 +184,8 @@ Party messages (your chosen name, the queue, the current song and its position) 
 a public MQTT relay, `broker.hivemq.com`. They are end-to-end encrypted with a
 key made from the party code, so the relay can't read them, but it does see
 your IP address. Anyone with the code can join. Nothing is sent outside a
-party. To use your own relay, set `party_broker` in `config.json` for everyone.
+party. Covers in the queue are downloaded from YouTube, Spotify or SoundCloud,
+whichever the song was found on, and from nowhere else. To use your own relay, set `party_broker` in `config.json` for everyone.
 
 ## Settings
 
@@ -183,6 +202,9 @@ delete both to start over.
 - **Game in a window**: type how a windowed game's title starts to count it too.
 - **Position**: drag the card in the preview, or click **Move on my screen** and
   drag the real one. It snaps to edges and the middle.
+- **Position for**: give a game its own position. Games appear in this list once
+  you've opened them while the app is running; all others use the usual one.
+  Games are told apart by their window titles.
 - **Ignore keyboard binds while typing**: see [Controls](#controls).
 - **Previous always goes back**: most players restart the current song when
   you press previous a few seconds in. With this on, the app presses it again.
@@ -225,9 +247,14 @@ if Inno Setup 6 is installed.
 | `chords.py`          | Button names, combo detection and recording  |
 | `controller.py`      | Background gamepad polling (SDL)             |
 | `media.py`           | Windows media session: song info, commands   |
+| `sources.py`         | Tells browser music from YouTube videos      |
 | `overlay.py`         | The now-playing card (PyQt6)                 |
 | `updates.py`         | Downloads and installs new versions          |
 | `paths.py`           | Where settings and app files are             |
+| `games.py`           | Names games by their window titles           |
+| `covers.py`          | Downloads small covers for the queue         |
+| `browsers.py`        | Finds and opens browsers for the setup       |
+| `setup_dialog.py`    | Walks through adding the browser extension   |
 | `placement.py`       | Overlay positions and snapping               |
 | `theme.py`           | Look shared by the overlay and the app        |
 | `typing_guard.py`    | Notices typing, so keyboard binds stay quiet |

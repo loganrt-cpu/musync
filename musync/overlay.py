@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import QWidget
 
 from . import theme, win32
 from .config import Config
+from .games import game_name
 from .media import Track
 from .party.engine import PartyView
 from .placement import to_fraction
@@ -60,6 +61,7 @@ def draw_icon(p: QPainter, action: str, center: QPointF, size: float, color: QCo
 
 class Overlay(QWidget):
     moved = pyqtSignal(float, float)  # dragged to here, as fractions (placement.py)
+    game_seen = pyqtSignal(str)  # its name
     moving_ended = pyqtSignal()  # a game came to the front
 
     def __init__(self, config: Config) -> None:
@@ -84,6 +86,8 @@ class Overlay(QWidget):
         self._party_size = 0
         self._party_problem = ""
         self._game: int | None = None
+        self._game_name = ""
+        self._editing = ""  # the game whose position is being changed in the app
         self._moving = False
         self._grab: QPoint | None = None  # where on the card it's being held
         self._shown = False
@@ -149,6 +153,10 @@ class Overlay(QWidget):
         self._feedback_timer.start(FEEDBACK_MS)
         self._popup()
         self.update()
+
+    def set_editing(self, game: str) -> None:
+        self._editing = game
+        self._place()
 
     def set_moving(self, on: bool) -> None:
         """Keep the card on screen, and let the mouse drag it instead of the game."""
@@ -219,8 +227,12 @@ class Overlay(QWidget):
         game = win32.game_in_front(self.config.game_window_title)
         if game and self._moving:
             self.moving_ended.emit()  # don't catch clicks meant for the game
-        if game != self._game:
-            self._game = game
+        # Titles can change while a game loads.
+        name = game_name(win32.window_title(game)) if game else ""
+        if (game, name) != (self._game, self._game_name):
+            self._game, self._game_name = game, name
+            if name:
+                self.game_seen.emit(name)
             self._place()
             if self._shown:
                 win32.keep_on_top(int(self.winId()))
@@ -250,9 +262,9 @@ class Overlay(QWidget):
 
     def _place(self) -> None:
         room = self._room()
+        x, y = self.config.position(self._editing if self._moving else self._game_name)
         self.move(
-            room.left() + round(room.width() * self.config.overlay_x),
-            room.top() + round(room.height() * self.config.overlay_y),
+            room.left() + round(room.width() * x), room.top() + round(room.height() * y)
         )
 
     # Drawing

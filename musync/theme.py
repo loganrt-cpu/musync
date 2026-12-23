@@ -18,6 +18,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .covers import covers
+
 DEFAULT_ACCENT = QColor("#9a7bff")
 WINDOW = QColor("#0e1016")
 SIDEBAR = QColor("#0a0c11")
@@ -191,19 +193,30 @@ class OneLine(QLabel):
 
 
 class Tile(QWidget):
-    """Small square picture: a note for songs, an initial for people."""
+    """Small square picture: a cover or a note for songs, an initial for people."""
 
-    def __init__(self, text: str, size: int, initial: bool = False) -> None:
+    def __init__(self, text: str, size: int, initial: bool = False, cover: str = "") -> None:
         super().__init__()
+        self._cover = cover
+        if cover:
+            covers().loaded.connect(self._on_loaded)
+            covers().load(cover)
         self._color = tile_color(text)
         self._initial = text.strip()[:1].upper() if initial else ""
         self.setFixedSize(size, size)
 
+    def _on_loaded(self, address: str) -> None:
+        if address == self._cover:
+            self.update()
+
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHints(
+            QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
+        )
         rect = QRectF(self.rect())
-        paint_cover(p, rect, None, self._color, note=not self._initial)
+        cover = covers().get(self._cover) if self._cover else None
+        paint_cover(p, rect, cover, self._color, note=not self._initial)
         if self._initial:
             p.setFont(font(round(self.width() * 0.45), QFont.Weight.DemiBold))
             p.setPen(QColor("white"))

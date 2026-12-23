@@ -5,10 +5,27 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from urllib.parse import urlsplit
 
 ACCEPT_SCORE = 0.72
+# Where the services keep their covers. Party members send each other addresses,
+# and nobody should be able to make a friend's PC contact anything else.
+COVER_HOSTS = re.compile(r"i\.ytimg\.com|i\.scdn\.co|i\d\.sndcdn\.com")
+MAX_COVER = 90  # a full queue still has to fit in one message
+
+
+def cover_address(raw) -> str:
+    """`raw` if it's a cover on one of the music services, else nothing."""
+    if not isinstance(raw, str) or len(raw) > MAX_COVER or not raw.isascii():
+        return ""
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return ""
+    safe = parts.scheme == "https" and COVER_HOSTS.fullmatch(parts.netloc)
+    return raw if safe and raw.isprintable() and " " not in raw else ""
 
 
 @dataclass(frozen=True)
@@ -17,6 +34,7 @@ class Song:
     artist: str
     duration: float = 0.0  # seconds, 0 = unknown
     id: str = ""  # only meaningful to the service it came from
+    cover: str = field(default="", compare=False)  # address of a small picture
 
     @property
     def key(self) -> tuple[str, str]:

@@ -18,7 +18,7 @@ from pathlib import Path
 from .. import win32
 from ..config import CONFIG_PATH
 from .follower import Player, PlayerError, PlayerState
-from .matching import Song, score, search_text
+from .matching import Song, cover_address, score, search_text
 
 TOKEN_PATH = CONFIG_PATH.with_name("spotify_token.bin")
 CALLBACK_PORT = 47832
@@ -231,11 +231,15 @@ class SpotifyPlayer(Player):
 
     @staticmethod
     def _song(item: dict) -> Song:
+        images = (item.get("album") or {}).get("images") or []
+        images = sorted((i.get("width") or 0, i.get("url") or "") for i in images)
+        big_enough = [url for width, url in images if width >= 100]
         return Song(
             item.get("name") or "",
             ", ".join(a.get("name") or "" for a in item.get("artists") or []),
             (item.get("duration_ms") or 0) / 1000,
             item.get("id") or "",
+            cover_address(big_enough[0]) if big_enough else "",
         )
 
     async def play(self, song: Song, position: float) -> None:

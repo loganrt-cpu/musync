@@ -3,6 +3,7 @@ import asyncio
 import pytest
 
 from musync.party.follower import Follower, Player, PlayerState, Target
+from musync.party.matching import MAX_COVER
 from musync.party.matching import Song, clean_title, rank, score, search_text
 from musync.party.protocol import ClockSync, Sealer, new_code, parse_code
 from musync.party.queue import LEAD_IN, MAX_ITEMS, HostState, PartyQueue, QueueItem
@@ -438,7 +439,7 @@ def test_everyone_can_add_and_remove():
 
 def test_full_queue_fits_in_a_message():
     sealer = Sealer(new_code())
-    song = {"title": "夜" * 200, "artist": "夜" * 200, "duration": 200}
+    song = {"title": "夜" * 200, "artist": "夜" * 200, "duration": 200, "cover": "x" * MAX_COVER}
     items = [{"id": "a" * 12, "song": song, "by": "夜" * 24}] * MAX_ITEMS
     assert sealer.open(sealer.seal({"items": items}))
 

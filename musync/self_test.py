@@ -6,6 +6,7 @@ Shows nothing on screen, changes no settings and doesn't touch the music.
 from __future__ import annotations
 
 import asyncio
+import threading
 import traceback
 from pathlib import Path
 
@@ -13,12 +14,17 @@ from pathlib import Path
 def _media() -> str:
     from .media import MediaController
 
-    media = MediaController()
+    media, answers = MediaController(), []
 
-    async def read():
-        return await media._read_track(with_art=False)
+    def read() -> None:
+        asyncio.run(media._read_track())
+        answers.append(True)
 
-    asyncio.run(read())
+    # On a thread of its own, like the app: reading covers can hang on the window's.
+    thread = threading.Thread(target=read, daemon=True)
+    thread.start()
+    thread.join(20)
+    assert answers, "no answer"
     return "Windows media controls answer"
 
 
@@ -78,17 +84,28 @@ def _typing() -> str:
     return "answers"
 
 
+def _covers() -> str:
+    from PyQt6.QtNetwork import QSslSocket
+
+    from . import covers  # noqa: F401
+
+    assert QSslSocket.supportsSsl(), "covers can't be downloaded"
+    return QSslSocket.activeBackend()
+
+
 def _window() -> str:
     from PyQt6.QtGui import QImageReader
 
     from . import icons
     from .config import Config
     from .main_window import PAGES, MainWindow
+    from .setup_dialog import SetupDialog
 
     window = MainWindow(Config())
     for page in PAGES:
         window.open(page)
         assert not window.grab().isNull()
+    assert not SetupDialog(window).grab().isNull()
     image = icons.pixmap("home", "#ff0000").toImage()
     drawn = (image.pixelColor(x, y).alpha() for x in range(image.width()) for y in range(image.height()))
     assert any(drawn), "icons are blank"
@@ -99,7 +116,7 @@ def _window() -> str:
 
 def run(output: str) -> int:
     lines, failed = [], 0
-    for check in (_media, _controller, _party, _browser_link, _secrets, _typing, _window):
+    for check in (_media, _controller, _party, _browser_link, _secrets, _typing, _covers, _window):
         name = check.__name__.strip("_")
         try:
             lines.append(f"ok    {name}: {check()}")

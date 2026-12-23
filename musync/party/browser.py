@@ -12,7 +12,7 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 from .follower import Player, PlayerError, PlayerState
-from .matching import Song, search_text
+from .matching import Song, cover_address, search_text
 
 PORT = 47831
 # Follows from the "key" in browser_extension/manifest.json. Browsers don't let
@@ -101,9 +101,20 @@ class BrowserPlayer(Player):
     async def find(self, song: Song) -> list[Song]:
         result = await self._bridge.call(self.site, "search", query=search_text(song))
         return [
-            Song(str(s["title"]), str(s["artist"]), float(s["duration"] or 0), str(s["id"]))
+            Song(
+                str(s["title"]),
+                str(s["artist"]),
+                float(s["duration"] or 0),
+                str(s["id"]),
+                self._cover(s),
+            )
             for s in result.get("songs", [])
         ]
+
+    def _cover(self, found: dict) -> str:
+        if self.site == "ytmusic":  # a wide picture with the square cover in its middle
+            return cover_address(f"https://i.ytimg.com/vi/{found['id']}/mqdefault.jpg")
+        return cover_address(found.get("cover"))
 
     async def play(self, song: Song, position: float) -> None:
         await self._bridge.call(self.site, "play", id=song.id, position=position)
