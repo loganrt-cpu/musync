@@ -68,15 +68,15 @@ def foreground_title() -> str:
     return window_title(user32.GetForegroundWindow())
 
 
-def youtube_windows() -> list[str]:
-    """Titles of open windows that mention YouTube, such as a browser's front tab."""
+def music_windows() -> list[str]:
+    """Titles of open windows that mention YouTube Music or SoundCloud."""
     titles: list[str] = []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def look(hwnd, _):
         if user32.IsWindowVisible(hwnd):
             title = window_title(hwnd)
-            if "YouTube" in title:
+            if "YouTube Music" in title or "SoundCloud" in title:
                 titles.append(title)
         return True
 

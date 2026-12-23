@@ -7,9 +7,8 @@ game on Windows, and doesn't modify games.
 
 It was called RL Music Overlay up to version 2.1.
 
-It works with Spotify and any other player that shows up in Windows' media
-controls (Apple Music, browsers, and so on). No login or API key is needed.
-Ordinary YouTube videos are [left alone](#youtube-music-but-not-youtube).
+It works with YouTube Music, Spotify and SoundCloud, and
+[ignores everything else](#what-counts-as-music). No login or API key is needed.
 
 ## Install
 
@@ -81,24 +80,25 @@ in it.
 
 ### Clear song
 
-If the app is stuck on the wrong thing, such as an old browser video, click
+If the app is stuck on the wrong thing, such as an old song, click
 **Clear song** on the Home page or in the tray menu, or give it a bind. The app
 forgets everything playing at that moment and picks up the next song that
-starts, in any player. Pausing a cleared song and playing it again counts too.
+starts. Pausing a cleared song and playing it again counts too.
 Clearing doesn't stop your music, and the other buttons leave cleared songs
 alone.
 
-### YouTube Music, but not YouTube
+### What counts as music
 
-Windows says that a browser is playing something, but not on which site. The
-app tells them apart by the page's title and by the picture: songs have square
-covers and videos wide ones. A video isn't shown, and your buttons don't touch
-it. The same goes for other sites with wide pictures.
+Only YouTube Music, Spotify and SoundCloud. Anything else that plays, such as a
+YouTube video, a stream or another music app, isn't shown, isn't shared with a
+party, and isn't touched by your buttons.
 
-Music videos on YouTube Music are wide too. Those are recognised when the
-[browser extension](#browser-extension) is linked or the YouTube Music tab is in
-front. A browser only reports one tab at a time, so while a video plays, music
-in another tab of the same browser can't be controlled.
+Spotify means its Windows app, not its website. For a browser, Windows doesn't
+say which site is playing, so the [browser extension](#browser-extension) does.
+Without it, a song only counts once its tab has been in front while it played.
+
+A browser only reports one tab at a time, so while a video plays, music in
+another tab of the same browser can't be controlled.
 
 ## Parties
 
@@ -195,8 +195,8 @@ Everything is on the Controls, Overlay and Connections pages, and saved to
 delete both to start over.
 
 - **Show**: pop up on a song change or button press, or stay visible.
-- **Preferred music app**: type part of a player's name, such as `spotify`, if another
-  app (a browser tab, for example) keeps taking over the controls.
+- **Preferred music app**: if you use more than one, type part of a player's name, such
+  as `spotify` or `chrome`, to always control that one.
 - **Only in games**: a game is any window that fills the screen without a title
   bar, except browsers. Turn this off to use the controls anywhere.
 - **Game in a window**: type how a windowed game's title starts to count it too.
@@ -247,7 +247,7 @@ if Inno Setup 6 is installed.
 | `chords.py`          | Button names, combo detection and recording  |
 | `controller.py`      | Background gamepad polling (SDL)             |
 | `media.py`           | Windows media session: song info, commands   |
-| `sources.py`         | Tells browser music from YouTube videos      |
+| `sources.py`         | Which players and sites count as music       |
 | `overlay.py`         | The now-playing card (PyQt6)                 |
 | `updates.py`         | Downloads and installs new versions          |
 | `paths.py`           | Where settings and app files are             |

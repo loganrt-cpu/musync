@@ -165,16 +165,12 @@ def test_previous_only_restarts_when_option_is_off():
 class FakeSession:
     """Stands in for one player in Windows' media controls."""
 
-    album = "An album"
-
     def __init__(self, app, title, playing=True):
         self.source_app_user_model_id, self.title, self.playing = app, title, playing
         self.skips = 0
 
     async def try_get_media_properties_async(self):
-        return SimpleNamespace(
-            title=self.title, artist="", album_title=self.album, thumbnail=None
-        )
+        return SimpleNamespace(title=self.title, artist="", thumbnail=None)
 
     def get_playback_info(self):
         status = PlaybackStatus.PLAYING if self.playing else PlaybackStatus.PAUSED
@@ -189,7 +185,7 @@ class FakeSession:
 
 
 def test_clear_waits_for_the_next_song_that_starts():
-    browser, spotify = FakeSession("chrome", "Old video"), FakeSession("spotify", "Song", False)
+    browser, spotify = FakeSession("youtube-music", "Old video"), FakeSession("spotify", "Song", False)
     media, sessions = MediaController(), [browser, spotify]
     media._manager = SimpleNamespace(
         get_sessions=lambda: sessions, get_current_session=lambda: sessions[0]

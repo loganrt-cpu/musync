@@ -361,7 +361,7 @@ class ControlsPage(Page):
         self.header.addWidget(reset, 0, Qt.AlignmentFlag.AlignBottom)
         self.body.addWidget(self._build_binds())
 
-        player = QLineEdit(config.preferred_player, placeholderText="Any app")
+        player = QLineEdit(config.preferred_player, placeholderText="Any of them")
         player.setFixedWidth(250)
         player.editingFinished.connect(
             lambda: self.set_option("preferred_player", player.text().strip())
@@ -397,7 +397,7 @@ class ControlsPage(Page):
                     ),
                     SettingRow(
                         "Preferred music app",
-                        "Type part of its name, such as spotify, if another app takes over.",
+                        "If you use more than one, type part of a name, such as spotify or chrome.",
                         player,
                     ),
                     self.switch(
@@ -905,8 +905,8 @@ class ConnectionsPage(Page):
         setup.setContentsMargins(0, 0, 0, 0)
         setup.addWidget(
             QLabel(
-                "Takes about a minute. If you've added it already, open your browser and it "
-                "links by itself.",
+                "Without it, music in a browser is often ignored. Adding it takes about a minute. "
+                "Added it already? Open your browser and it links by itself.",
                 objectName="muted",
                 wordWrap=True,
             )

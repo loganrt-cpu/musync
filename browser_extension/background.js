@@ -88,6 +88,7 @@ const ytmusic = {
         position: player.getCurrentTime() || 0,
         playing: code === 1 || code === 3, // playing or buffering
         ad: player.getPresentingPlayerType?.() === 2,
+        reported: navigator.mediaSession?.metadata?.title,
       },
     };
   },
@@ -196,6 +197,7 @@ const soundcloud = {
         position: seconds + part,
         playing,
         ad: false,
+        reported: navigator.mediaSession?.metadata?.title,
       },
     };
   },

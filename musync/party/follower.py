@@ -24,6 +24,7 @@ class PlayerState:
     ad: bool = False
     title: str = ""
     artist: str = ""
+    reported: str = ""  # the title the page gives Windows, where known
 
 
 class Player(ABC):

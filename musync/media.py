@@ -1,7 +1,7 @@
 """Reads and controls the current song through Windows' own media controls.
 
-This is the same system behind the media flyout in Windows, so it works with
-Spotify, Apple Music, browsers and most other players without any login.
+This is the same system behind the media flyout in Windows, so it needs no login.
+Only the services in sources.py are used; everything else is left alone.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from PyQt6.QtCore import QObject, pyqtSignal
-from PyQt6.QtGui import QImage
 from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
 )
@@ -24,15 +23,17 @@ from winrt.windows.media.control import (
 from winrt.windows.storage.streams import Buffer, InputStreamOptions
 
 from . import sources
+from .party.follower import PlayerState
 from .party.matching import Song, score
-from .win32 import press_media_key, youtube_windows
+from .win32 import music_windows, press_media_key
 
 POLL_SECONDS = 0.5
 RESTART_AFTER = 2.5  # past this many seconds, "previous" usually restarts the song
 ART_ATTEMPTS = 8  # players often publish the cover a moment after the title
 MAX_ART_BYTES = 10_000_000
 FORGET_AFTER = 4  # polls a cleared song must be gone before it counts as new
-RECHECK_SECONDS = 3.0  # how long a guess about what a browser plays is trusted
+SETTLE_SECONDS = 5.0  # how long to keep asking whether a browser's song is music
+RECHECK_SECONDS = 3.0  # and how often after that
 NOT_PLAYING = (PlaybackStatus.PAUSED, PlaybackStatus.STOPPED, PlaybackStatus.CLOSED)
 
 
@@ -75,11 +76,11 @@ class MediaController(QObject):
         self.force_previous = force_previous
         self.waiting = False  # cleared, and no new song has started yet
         self._cleared: dict[tuple[str, str, str], Cleared] = {}
-        # Asks the browser extension for the songs in music tabs, as a future.
+        # Asks the browser extension for the state of music tabs, as a future.
         self.music_tabs = None
-        self._videos: set[str] = set()  # browsers playing an ordinary video now
-        self._verdicts: dict[tuple, tuple[bool, float]] = {}  # is a video, until when
-        self._unsure: dict[tuple, float] = {}  # since when
+        self._ignored: set[str] = set()  # apps playing something else now
+        self._confirmed: set[tuple] = set()  # browser songs from a music site
+        self._refused: dict[tuple, tuple[float, float]] = {}  # first seen, when to ask again
         self._manager = None
         self._art_key: tuple | None = None
         self._art: bytes | None = None
@@ -137,27 +138,29 @@ class MediaController(QObject):
                 if wanted in session.source_app_user_model_id.lower():
                     return session
         current = self._manager.get_current_session()
-        if self._cleared or (current and current.source_app_user_model_id in self._videos):
-            # Windows' "current" one may be a video, or a song that was cleared.
+        if self._cleared or (current and current.source_app_user_model_id in self._ignored):
+            # Windows' "current" one may be something we ignore, or a song that was cleared.
             playing = (s for s in sessions if self._status(s) == PlaybackStatus.PLAYING)
             return next(playing, sessions[0] if sessions else None)
         return current
 
-    # Ordinary videos are none of our business
+    # Only the three music services are our business
 
     async def _sessions(self) -> list:
-        """Every player Windows knows about, without browsers playing a video."""
-        sessions, videos = [], set()
+        """The players that are on YouTube Music, Spotify or SoundCloud."""
+        sessions, ignored = [], set()
         for session in self._manager.get_sessions():
             app = session.source_app_user_model_id
-            if sources.is_browser(app) and await self._plays_video(session):
-                videos.add(app)
-            else:
+            if sources.is_service_app(app) or (
+                sources.is_browser(app) and await self._on_music_site(session)
+            ):
                 sessions.append(session)
-        self._videos = videos
+            else:
+                ignored.add(app)
+        self._ignored = ignored
         return sessions
 
-    async def _plays_video(self, session) -> bool:
+    async def _on_music_site(self, session) -> bool:
         try:
             props = await session.try_get_media_properties_async()
         except OSError:
@@ -165,38 +168,39 @@ class MediaController(QObject):
         if not props or not props.title:
             return False
         key, now = (session.source_app_user_model_id, props.title, props.artist), time.monotonic()
-        video, until = self._verdicts.get(key, (False, 0.0))
-        if now < until:
-            return video
-        verdict = sources.judge(
-            props.title,
-            props.artist,
-            props.album_title,
-            _picture_size(await _read_picture(props.thumbnail)),
-            youtube_windows(),
-        )
-        if verdict == sources.WIDE_ART:
-            in_tab = await self._in_music_tab(Song(props.title, props.artist))
-            verdict = sources.MUSIC if in_tab else sources.VIDEO
-        if verdict == sources.UNSURE:
-            # Usually the cover is about to come. Don't flash a video meanwhile.
-            return now - self._unsure.setdefault(key, now) < RECHECK_SECONDS
-        self._unsure.clear()
-        if len(self._verdicts) > 200:
-            self._verdicts.clear()
-        # A picture can still be the last song's, so only firm evidence lasts.
-        until = float("inf") if verdict == sources.MUSIC else now + RECHECK_SECONDS
-        self._verdicts[key] = (verdict == sources.VIDEO, until)
-        return verdict == sources.VIDEO
-
-    async def _in_music_tab(self, song: Song) -> bool:
-        if self.music_tabs is None:
+        if key in self._confirmed:  # its tab may be out of sight by now
+            return True
+        if key not in self._refused:
+            self._refused = {key: (now, now)}  # only the latest matters
+        first, again = self._refused[key]
+        if now < again:
             return False
+        certain = sources.on_music_page(props.title, props.artist, music_windows())
+        if not certain:
+            playing = self._status(session) == PlaybackStatus.PLAYING
+            certain, advert = await self._in_music_tab(Song(props.title, props.artist), playing)
+            if advert:
+                return True  # for now; the song comes back after it
+        if certain:
+            if len(self._confirmed) > 500:
+                self._confirmed.clear()
+            self._confirmed.add(key)
+            return True
+        # The page can be a moment behind when a song has just started.
+        self._refused[key] = (first, now if now - first < SETTLE_SECONDS else now + RECHECK_SECONDS)
+        return False
+
+    async def _in_music_tab(self, song: Song, playing: bool) -> tuple[bool, bool]:
+        """Whether the extension sees this song in a music tab, or an advert there."""
+        if self.music_tabs is None:
+            return False, False
         try:
             tabs = await asyncio.wait_for(asyncio.wrap_future(self.music_tabs()), 1.5)
         except Exception:  # no answer is as good as no tab
-            return False
-        return any(song.title == tab.title or score(song, tab) > 0.7 for tab in tabs)
+            return False, False
+        # A paused tab isn't where the sound comes from.
+        tabs = [tab for tab in tabs if tab.playing or not playing]
+        return any(_same(song, tab) for tab in tabs), any(tab.ad for tab in tabs)
 
     @staticmethod
     def _status(session) -> PlaybackStatus | None:
@@ -303,10 +307,10 @@ class MediaController(QObject):
     async def _send(self, action: str) -> None:
         try:
             before = await self._read_track(with_art=False)
-            if before is None and (self.waiting or self._videos):
-                return  # don't touch the songs that were cleared, or a video
-            # A media key goes to whatever Windows picks, which could be a video.
-            if not await self._command(action) and action != "pause" and not self._videos:
+            if before is None:
+                return  # don't touch songs that were cleared, or other apps
+            # A media key goes to whatever Windows picks, which could be another app.
+            if not await self._command(action) and action != "pause" and not self._ignored:
                 press_media_key(action)
             if action == "previous" and self.force_previous and before:
                 await self._ensure_previous(before)
@@ -355,6 +359,8 @@ async def _read_picture(thumbnail) -> bytes | None:
         return None
 
 
-def _picture_size(data: bytes | None) -> tuple[int, int] | None:
-    image = QImage.fromData(data) if data else QImage()
-    return None if image.isNull() else (image.width(), image.height())
+def _same(song: Song, tab: PlayerState) -> bool:
+    if tab.reported:  # what the page itself told the browser
+        return song.title.split() == tab.reported.split()
+    there = Song(tab.title, tab.artist)  # from an extension before 1.2
+    return song.title == tab.title or score(song, there) > 0.7

@@ -157,8 +157,8 @@ class PartyEngine(QObject):
         self._post(self._with_session, "remove", item_id)
 
     def music_tabs(self):
-        """A future with the songs in open YouTube Music and SoundCloud tabs."""
-        return asyncio.run_coroutine_threadsafe(self._songs_in_tabs(), self._loop)
+        """A future with what open YouTube Music and SoundCloud tabs are playing."""
+        return asyncio.run_coroutine_threadsafe(self._read_tabs(), self._loop)
 
     def _post(self, callback, *args) -> None:
         self._loop.call_soon_threadsafe(callback, *args)
@@ -353,9 +353,15 @@ class PartyEngine(QObject):
         self._last_host = state
         return state
 
-    async def _songs_in_tabs(self) -> list[Song]:
-        tabs = [await self._tab_state(site) for site in self._bridge.sites]
-        return [Song(tab.title, tab.artist, tab.duration) for tab in tabs if tab]
+    async def _read_tabs(self) -> list[PlayerState]:
+        """Always asks afresh, so a song that has just started is recognised."""
+        states = []
+        for site in self._bridge.sites:
+            try:
+                states.append(await BrowserPlayer(self._bridge, site).state())
+            except PlayerError:
+                pass
+        return [state for state in states if state]
 
     async def _tab_state(self, site: str) -> PlayerState | None:
         now = time.monotonic()

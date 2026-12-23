@@ -158,7 +158,7 @@ class NowPlaying(QWidget):
             position, length = track.position_now(), track.duration
         else:
             title, playing, source, cover = "Nothing playing", False, "", None
-            artist = "Add a song to start" if view.code else "Start a song in any music app"
+            artist = "Add a song to start" if view.code else "Start a song on YouTube Music, Spotify or SoundCloud"
 
         active = bool(view.now_playing or track)
         label = ("NOW PLAYING" if playing else "PAUSED") if active else "READY"

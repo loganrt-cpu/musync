@@ -1,4 +1,4 @@
-"""Ordinary YouTube videos stay out; music in a browser gets in."""
+"""Only YouTube Music, Spotify and SoundCloud count; everything else is left alone."""
 
 import asyncio
 from concurrent.futures import Future
@@ -8,153 +8,171 @@ import pytest
 
 from musync import media as media_module
 from musync.media import MediaController, PlaybackStatus
-from musync.party.matching import Song
-from musync.sources import LIKELY_MUSIC, MUSIC, UNSURE, VIDEO, WIDE_ART, is_browser, judge
+from musync.party.follower import PlayerState
+from musync.sources import is_browser, is_service_app, on_music_page
 
-SQUARE, WIDE = (150, 150), (150, 84)
+
+def test_apps():
+    for app in (
+        "Spotify.exe", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "app.ytmd",
+        "com.github.th-ch.youtube-music", "music.youtube.com-5929F3A1_pd8mbgmqs65xy!App",
+    ):  # fmt: skip
+        assert is_service_app(app)
+    for app in (
+        "Chrome", "MSEdge", "308046B0AF4A39CB", "vlc.exe", "AppleInc.AppleMusicWin_x!App", "Discord",
+        "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "www.youtube.com-54E21B02_x!App",
+    ):  # fmt: skip
+        assert not is_service_app(app)
+    assert is_browser("Chrome") and is_browser("308046B0AF4A39CB") and not is_browser("vlc.exe")
 
 
 @pytest.mark.parametrize(
-    "artist, album, art, windows, verdict",
+    "artist, window, expected",
     [
-        ("Rick Astley", "", WIDE, ["Song - YouTube - Google Chrome"], VIDEO),
-        ("Rick Astley", "", SQUARE, ["(3) Song - YouTube"], VIDEO),
-        ("Rick Astley", "", WIDE, ["Song | YouTube Music - Google Chrome"], MUSIC),
-        ("Rick Astley", "", WIDE, ["Song - YouTube Music"], MUSIC),
-        ("Rick Astley", "", WIDE, ["Another - YouTube"], WIDE_ART),
-        ("Rick Astley", "", SQUARE, [], LIKELY_MUSIC),
-        ("Rick Astley", "Album", WIDE, [], MUSIC),
-        ("Rick Astley", "", None, [], UNSURE),
-        ("www.youtube.com", "", SQUARE, [], VIDEO),
-        ("music.youtube.com", "", None, [], MUSIC),
+        ("Rick", "Song | YouTube Music - Google Chrome", True),
+        ("Rick", "Song - YouTube Music", True),
+        ("Rick", "Stream Song by Rick | Listen online for free on SoundCloud - Opera", True),
+        ("Rick", "Song - YouTube - Google Chrome", False),
+        ("Rick", "Another | YouTube Music - Google Chrome", False),
+        ("Rick", "Song by Rick - YouTube", False),
+        ("Rick", "Song on SoundCloud - YouTube", False),
+        ("music.youtube.com", "", True),
+        ("soundcloud.com", "", True),
+        ("www.youtube.com", "", False),
+        ("open.spotify.com", "", False),
     ],
 )
-def test_judge(artist, album, art, windows, verdict):
-    assert judge("Song", artist, album, art, windows) == verdict
-
-
-def test_browsers():
-    assert is_browser("Chrome") and is_browser("308046B0AF4A39CB")
-    assert not is_browser("Spotify.exe") and not is_browser("AppleInc.AppleMusicWin")
+def test_pages(artist, window, expected):
+    assert on_music_page("Song", artist, [window]) is expected
 
 
 class Session:
-    def __init__(self, app, title, art=SQUARE):
-        self.source_app_user_model_id, self.title, self.art, self.skips = app, title, art, 0
+    def __init__(self, app, title, playing=True):
+        self.source_app_user_model_id, self.title, self.playing = app, title, playing
+        self.presses = 0
 
     async def try_get_media_properties_async(self):
-        return SimpleNamespace(
-            title=self.title, artist="Someone", album_title="", thumbnail=self.art
-        )
+        return SimpleNamespace(title=self.title, artist="Someone", thumbnail=None)
 
     def get_playback_info(self):
-        return SimpleNamespace(playback_status=PlaybackStatus.PLAYING)
+        status = PlaybackStatus.PLAYING if self.playing else PlaybackStatus.PAUSED
+        return SimpleNamespace(playback_status=status)
 
     def get_timeline_properties(self):
         return None
 
-    async def try_skip_next_async(self):
-        self.skips += 1
+    async def press(self):
+        self.presses += 1
         return True
+
+    try_skip_next_async = try_skip_previous_async = press
+    try_pause_async = try_toggle_play_pause_async = press
+
+
+class World:
+    def __init__(self, monkeypatch):
+        self.now, self.keys, self.windows, self.sessions, self.tabs = 100.0, [], [], [], []
+        monkeypatch.setattr(media_module, "music_windows", lambda: self.windows)
+        monkeypatch.setattr(media_module, "press_media_key", self.keys.append)
+        monkeypatch.setattr(media_module.time, "monotonic", lambda: self.now)
+        self.media = MediaController()
+        self.media.music_tabs = self.ask
+        self.media._manager = SimpleNamespace(
+            get_sessions=lambda: list(self.sessions),
+            get_current_session=lambda: self.sessions[0] if self.sessions else None,
+        )
+
+    def ask(self):
+        answer = Future()
+        answer.set_result(self.tabs)
+        return answer
+
+    async def title(self):
+        track = await self.media._read_track()
+        return track and track.title
 
 
 @pytest.fixture
 def world(monkeypatch):
-    clock, keys = [100.0], []
-
-    async def picture(art):
-        return art
-
-    monkeypatch.setattr(media_module, "_read_picture", picture)
-    monkeypatch.setattr(media_module, "_picture_size", lambda art: art)
-    monkeypatch.setattr(media_module, "youtube_windows", lambda: [])
-    monkeypatch.setattr(media_module, "press_media_key", keys.append)
-    monkeypatch.setattr(media_module.time, "monotonic", lambda: clock[0])
-    sessions = []
-    media = MediaController()
-    media._manager = SimpleNamespace(
-        get_sessions=lambda: list(sessions),
-        get_current_session=lambda: sessions[0] if sessions else None,
-    )
-
-    async def title():
-        track = await media._read_track()
-        return track and track.title
-
-    return media, sessions, clock, keys, title
+    return World(monkeypatch)
 
 
-def test_videos_are_left_alone(world):
-    media, sessions, clock, keys, title = world
-    browser, spotify = Session("Chrome", "Funny video", WIDE), Session("Spotify.exe", "Song")
+def tab(title, playing=True, reported="", ad=False):
+    return PlayerState("id", 200, 5, playing, 0, ad, title, "Someone", reported)
 
+
+@pytest.mark.parametrize("app", ["vlc.exe", "AppleInc.AppleMusicWin", "Chrome", "firefox"])
+def test_everything_else_is_left_alone(world, app):
     async def scenario():
-        sessions.append(browser)
-        assert await title() is None
-        for action in ("next", "play_pause", "previous"):
-            await media._send(action)
-        assert browser.skips == 0 and keys == []  # nor through the media keys
+        other = Session(app, "Something")
+        world.sessions.append(other)
+        assert await world.title() is None
+        for action in ("next", "play_pause", "previous", "pause"):
+            await world.media._send(action)
+        assert other.presses == 0 and world.keys == []
 
-        sessions.append(spotify)  # Windows still says the browser is current
-        assert await title() == "Song"
-        await media._send("next")
-        assert (browser.skips, spotify.skips) == (0, 1)
-
-        media.preferred_player = "chrome"
-        assert await title() == "Song"
-        browser.title, browser.art = "A song", SQUARE  # back to YouTube Music
-        assert await title() == "A song"
-        browser.title, browser.art = "Funny video", WIDE
-        await media._clear()
-        assert await title() is None  # clearing doesn't bring it back either
+        world.sessions.append(Session("Spotify.exe", "Song"))
+        assert await world.title() == "Song"  # though Windows prefers the other one
+        await world.media._send("next")
+        assert (other.presses, world.sessions[1].presses) == (0, 1)
+        world.media.preferred_player = app
+        assert await world.title() == "Song"
+        await world.media._clear()
+        assert await world.title() is None
 
     asyncio.run(scenario())
 
 
-def test_music_videos_are_found_through_the_extension(world):
-    media, sessions, clock, _, title = world
-    playing = []
+def test_nothing_open_presses_nothing(world):
+    asyncio.run(world.media._send("play_pause"))
+    assert world.keys == []
 
-    def tabs():
-        answer = Future()
-        answer.set_result([Song(t, "Someone") for t in playing])
-        return answer
 
-    media.music_tabs = tabs
-    sessions.append(Session("Chrome", "Music video", WIDE))
-
+def test_browser_songs_are_checked_with_the_extension(world):
     async def scenario():
-        assert await title() is None
-        playing.append("Music video")
-        clock[0] += 4  # asked again after a while
-        assert await title() == "Music video"
-        playing.clear()
-        clock[0] += 60  # and then it's settled
-        assert await title() == "Music video"
-        media.music_tabs = lambda: 1 / 0  # the party thread isn't up yet
-        sessions[0].title = "Other video"
-        assert await title() is None
+        browser = Session("Chrome", "One")
+        world.sessions.append(browser)
+        world.tabs = [tab("One (Official Video)", reported="One")]
+        assert await world.title() == "One"
+        world.tabs = []  # the extension may go away; it's settled
+        assert await world.title() == "One"
+
+        browser.title = "Two"  # the tab is a moment behind
+        world.tabs = [tab("One", reported="One")]
+        assert await world.title() is None
+        world.now += 0.5
+        world.tabs = [tab("Two", reported="Two")]
+        assert await world.title() == "Two"
+
+        browser.title = "A video"  # music paused in its tab, a video in another
+        world.tabs = [tab("A video", playing=False)]
+        assert await world.title() is None
+        browser.title = "Three"  # an extension that doesn't report titles yet
+        world.tabs = [tab("Someone - Three (Official Video)")]
+        assert await world.title() == "Three"
+        browser.title = "Buy this"
+        world.tabs = [tab("Four", ad=True)]
+        assert await world.title() == "Buy this"
+        world.tabs = [tab("Four")]
+        assert await world.title() is None
+
+        world.media.music_tabs = lambda: 1 / 0  # the party thread isn't up yet
+        browser.title = "Five"
+        assert await world.title() is None
 
     asyncio.run(scenario())
 
 
-def test_waits_a_moment_for_the_cover(world):
-    _, sessions, clock, _, title = world
-    sessions.append(Session("Chrome", "New", None))
-
+def test_browser_songs_are_checked_by_page_title(world):
     async def scenario():
-        assert await title() is None
-        sessions[0].art = SQUARE
-        assert await title() == "New"
-        sessions[0].title, sessions[0].art = "Never has one", None
-        assert await title() is None
-        clock[0] += 4
-        assert await title() == "Never has one"
-        # The last song's cover was still there when a video began
-        sessions[0].title, sessions[0].art = "Video", SQUARE
-        assert await title() == "Video"
-        sessions[0].art = WIDE
-        clock[0] += 4
-        assert await title() is None
+        world.sessions.append(Session("Opera", "One"))
+        assert await world.title() is None
+        world.now += 60
+        assert await world.title() is None
+        world.windows = ["One | YouTube Music - Opera"]
+        world.now += 4
+        assert await world.title() == "One"
+        world.windows = []  # a game is in front now
+        assert await world.title() == "One"
 
     asyncio.run(scenario())

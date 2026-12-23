@@ -142,4 +142,5 @@ class BrowserPlayer(Player):
             ad=raw["ad"] is True,
             title=str(raw["title"]),
             artist=str(raw["artist"]),
+            reported=str(raw.get("reported") or ""),
         )
