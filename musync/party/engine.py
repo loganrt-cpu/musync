@@ -16,7 +16,7 @@ from .browser import SITES, BrowserBridge, BrowserPlayer
 from .follower import Follower, Player, PlayerError, PlayerState, Status, Target
 from .matching import Song, score
 from .protocol import Sealer
-from .queue import HostState, QueueItem
+from .queue import HostState, LeaderQueue, QueueItem
 from .session import PartySession
 from .spotify import SpotifyAccount, SpotifyPlayer
 from .transport import MqttTransport
@@ -70,7 +70,6 @@ class PositionGuess:
 class PartyEngine(QObject):
     view_changed = pyqtSignal(object)  # PartyView
     command_received = pyqtSignal(str, str, bool)  # action, who asked, already done
-    pause_player = pyqtSignal()  # quiet the host's own music before the queue starts
     search_done = pyqtSignal(list, str)  # songs, problem
     open_page = pyqtSignal(str)
 
@@ -89,6 +88,7 @@ class PartyEngine(QObject):
         self._message = ""
         self._follower: Follower | None = None
         self._service = ""
+        self._host_site = ""  # whose tab the host is listening to
         self._tab: tuple[str, PlayerState | None, float] | None = None
         self._last_host = HostState(None, False, 0.0)
         self._loop = asyncio.new_event_loop()
@@ -127,20 +127,13 @@ class PartyEngine(QObject):
         self._post(self._forget_spotify)
 
     def redirect(self, action: str) -> str | None:
-        """Send a button press to the queue or, for guests, to the host.
+        """Guests send a button press to the host.
 
         Returns None when this PC should handle it itself, otherwise a line to
         show the player.
         """
         session = self._session
-        if session is None or session.host_id is None:
-            return None
-        if session.host:
-            if session.queue.handles(action):
-                self._post(session.queue.do, action)
-                return ""
-            if session.queue.current and action == "next":
-                self._post(session.queue.finish)  # last song: our own player takes over
+        if session is None or session.host or session.host_id is None:
             return None
         if not session.host_allows_control:
             return "Only the host can control the music"
@@ -273,6 +266,7 @@ class PartyEngine(QObject):
         )
         self._session = session
         self._publish()
+        leading = self._loop.create_task(self._lead(session)) if host else None
         try:
             await session.run()
             self._party = None
@@ -284,6 +278,8 @@ class PartyEngine(QObject):
             self._party = None
             self._end("The party stopped because of an error")
         finally:
+            if leading:
+                leading.cancel()
             session.leave()
             await transport.close()
 
@@ -321,9 +317,6 @@ class PartyEngine(QObject):
 
     async def _read_host(self) -> HostState:
         track = self._local
-        if self._session and self._session.queue.current:
-            return HostState(None, False, 0.0)  # the queue is in charge
-        self._follower = None  # don't steer our own player between queued songs
         if track is None:
             return HostState(None, False, 0.0)
         now = time.monotonic()
@@ -340,6 +333,7 @@ class PartyEngine(QObject):
                 song = Song(tab.title, tab.artist, tab.duration)
                 here = Song(track.title, track.artist)
                 if track.title == tab.title or score(here, song) > 0.7:
+                    self._host_site = site
                     position = tab.position + time.monotonic() - tab.at
                     return self._remember(HostState(song, True, position))
 
@@ -352,6 +346,40 @@ class PartyEngine(QObject):
     def _remember(self, state: HostState) -> HostState:
         self._last_host = state
         return state
+
+    async def _lead(self, session: PartySession) -> None:
+        """Keep the party's songs in our own music app's queue."""
+        queue, leader, players = session.queue, LeaderQueue(session.queue), {}
+        due, revision, heard, notice_until = 0.0, -1, None, 0.0
+        while True:
+            now, track = time.monotonic(), self._local
+            key = track and track.key
+            if leader.busy and (now >= due or queue.revision != revision or key != heard):
+                changed, heard, revision = key != heard, key, queue.revision
+                try:
+                    service = self._service = self._pick_service()
+                    if service not in players:
+                        players[service] = self._player(service)
+                    player = players[service]
+                    async with self._player_lock:
+                        problem = await leader.step(player, idle=track is None)
+                    due = time.monotonic() + player.poll_seconds
+                    if queue.waiting:
+                        due = 0.0
+                    elif changed:  # the service itself may hear of the new song later
+                        due = min(due, time.monotonic() + 1.5)
+                    if problem:
+                        session.problem, notice_until = problem, time.monotonic() + 8
+                    elif time.monotonic() >= notice_until:
+                        session.problem = ""
+                except PlayerError as error:
+                    session.problem, due = str(error), time.monotonic() + 3
+                except Exception:
+                    traceback.print_exc()
+                    due = time.monotonic() + 3
+            elif not leader.busy and now >= notice_until:
+                session.problem = ""
+            await asyncio.sleep(0.1)
 
     async def _read_tabs(self) -> list[PlayerState]:
         """Always asks afresh, so a song that has just started is recognised."""
@@ -379,6 +407,10 @@ class PartyEngine(QObject):
     def _pick_service(self) -> str:
         """The service to play on, or raises with what's missing."""
         ready = list(self._bridge.sites) + (["spotify"] if self._spotify.connected else [])
+        if self._session and self._session.host and (playing := self._host_service()):
+            if playing in ready:
+                return playing
+            raise PlayerError("Connect Spotify on the Connections page")
         wanted = self._config.party_service
         if wanted != "auto":
             if wanted in ready:
@@ -397,13 +429,18 @@ class PartyEngine(QObject):
             return "spotify"
         return ready[0]
 
+    def _host_service(self) -> str:
+        """What the host is listening to; the queue belongs there."""
+        track, sites = self._local, self._bridge.sites
+        if track is None:
+            return ""
+        if "spotify" in track.app.lower():
+            return "spotify"
+        return self._host_site if self._host_site in sites else (sites or [""])[0]
+
     async def _follow(self, target: Target) -> tuple[Status, float]:
         try:
             service = self._pick_service()
-            track = self._local
-            if self._session.host and self._follower is None and track and track.playing:
-                self.pause_player.emit()
-                await asyncio.sleep(0.5)
             if self._follower is None or service != self._service:
                 old, self._service = self._follower, service
                 self._follower = Follower(self._player(service))
@@ -413,9 +450,6 @@ class PartyEngine(QObject):
                     except PlayerError:
                         pass  # it's gone, which is as good as paused
             follower = self._follower
-            session = self._session
-            # After the queue's last song, the host's own player carries on.
-            follower.stop_at_end = not session.host or bool(session.queue.items)
             async with self._player_lock:
                 status = await follower.step(target)
             if target.song and follower.length:

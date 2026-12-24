@@ -13,11 +13,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from .. import win32
 from ..config import CONFIG_PATH
-from .follower import Player, PlayerError, PlayerState
+from .follower import Player, PlayerError, PlayerState, Queued
 from .matching import Song, cover_address, score, search_text
 
 TOKEN_PATH = CONFIG_PATH.with_name("spotify_token.bin")
@@ -212,6 +213,17 @@ class SpotifyAccount:
         raise PlayerError(f"Spotify error {status}")
 
 
+@dataclass
+class _Entry:
+    """A song we added to Spotify's queue."""
+
+    tag: str
+    song: Song
+    wanted: bool = True
+    seen: bool = False  # in the queue Spotify reports
+    missed: int = 0
+
+
 class SpotifyPlayer(Player):
     label = "Spotify"
     tolerance = 1.2
@@ -221,6 +233,10 @@ class SpotifyPlayer(Player):
     def __init__(self, account: SpotifyAccount) -> None:
         self._account = account
         self._wanted: Song | None = None
+        self._entries: list[_Entry] = []  # in the order Spotify will play them
+        self._playing: Song | None = None  # as of the last look
+        self._tag = ""  # of the song playing now, if it's ours
+        self._looks = 0
 
     async def find(self, song: Song) -> list[Song]:
         result = await self._account.request(
@@ -291,3 +307,73 @@ class SpotifyPlayer(Player):
             title=song.title,
             artist=song.artist,
         )
+
+    # Spotify can add to its queue but not take anything out of it, nor say
+    # which entries are ours. So we keep count, and skip what was removed.
+
+    async def enqueue(self, song: Song, tag: str, idle: bool) -> None:
+        state = await self.state()
+        if state is None:
+            if not idle:
+                raise PlayerError("Press play in Spotify to add the queue to it")
+            await self.play(song, 0.0)
+            self._wanted, self._playing, self._tag = None, song, tag
+            return
+        await self._notice(state)
+        await self._account.request("POST", "/me/player/queue", {"uri": f"spotify:track:{song.id}"})
+        self._entries.append(_Entry(tag, song))
+
+    async def dequeue(self, tag: str) -> None:
+        for entry in self._entries:
+            if entry.tag == tag:
+                entry.wanted = False
+
+    @property
+    def skipping(self) -> bool:
+        return any(not entry.wanted for entry in self._entries)
+
+    async def queued(self) -> Queued | None:
+        state = await self.state()
+        if state is None:
+            return None
+        await self._notice(state)
+        self._looks += 1
+        if self._entries and self._looks % 3 == 0:
+            await self._drop_missing()
+        return Queued(self._tag, tuple(e.tag for e in self._entries if e.wanted))
+
+    @staticmethod
+    def _same(a: Song, b: Song) -> bool:
+        return a.id == b.id or score(a, b) > 0.9  # ids differ between countries
+
+    async def _notice(self, state: PlayerState) -> None:
+        """Work out whether a new song is one of ours."""
+        song = Song(state.title, state.artist, state.duration, state.id)
+        if state.ad or (self._playing and self._same(self._playing, song)):
+            return
+        first, self._playing, self._tag = self._playing is None, song, ""
+        if first:
+            return  # it was playing before we queued anything
+        for number, entry in enumerate(self._entries):
+            if self._same(entry.song, song):
+                del self._entries[: number + 1]  # it plays them in order
+                if entry.wanted:
+                    self._tag = entry.tag
+                else:
+                    await self._account.request("POST", "/me/player/next")
+                return
+
+    async def _drop_missing(self) -> None:
+        """Forget songs that were taken out of the queue in Spotify itself."""
+        try:
+            raw = await self._account.request("GET", "/me/player/queue")
+        except PlayerError:
+            return  # nice to have, not needed
+        ahead = [self._song(item) for item in raw.get("queue") or [] if item]
+        for entry in list(self._entries):
+            if any(self._same(entry.song, song) for song in ahead):
+                entry.seen, entry.missed = True, 0
+            elif entry.seen:  # it only lists the first 20
+                entry.missed += 1
+                if entry.missed >= 2:
+                    self._entries.remove(entry)

@@ -74,6 +74,83 @@ const ytmusic = {
     return {};
   },
 
+  // Musync's songs in the page's own queue. Each carries a tag, so the same song
+  // from the playlist is never mistaken for it. New ones go after the current
+  // song and the party's earlier ones; the playlist carries on after them.
+  queue: async function (action, tag, id) {
+    const element = document.querySelector("ytmusic-player-queue");
+    const read = () => element?.getState?.().queue;
+    if (!read()?.items) return { error: "YouTube Music is still loading" };
+    const song = (item) =>
+      item?.playlistPanelVideoRenderer ||
+      item?.playlistPanelVideoWrapperRenderer?.primaryRenderer?.playlistPanelVideoRenderer ||
+      {};
+    const songs = () => read().items.map(song);
+    const has = (tag) => songs().some((s) => s.musync === tag);
+
+    if (action === "remove") {
+      const at = songs().findIndex((s, i) => s.musync === tag && i > read().selectedItemIndex);
+      if (at > 0) element.dispatch({ type: "REMOVE_ITEM", payload: at });
+    } else if (action === "add" && !has(tag)) {
+      if (!songs().length) {
+        // Nothing is loaded: open the song as if it had been clicked.
+        if (document.getElementById("movie_player")?.getPlayerState?.() === 1) {
+          return { error: "Waiting for the current song to end" };
+        }
+        const detail = { endpoint: { watchEndpoint: { videoId: id } } };
+        document
+          .querySelector("ytmusic-app")
+          .dispatchEvent(new CustomEvent("yt-navigate", { bubbles: true, composed: true, detail }));
+        for (let tries = 0; tries < 40 && !songs().length; tries++) {
+          await new Promise((done) => setTimeout(done, 200));
+        }
+        const opened = songs()[read().selectedItemIndex];
+        if (!opened) return { error: "YouTube Music didn't open the song" };
+        opened.musync = tag;
+      } else {
+        const response = await fetch("/youtubei/v1/music/get_queue?prettyPrint=false", {
+          method: "POST",
+          credentials: "omit",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ context: ytcfg.get("INNERTUBE_CONTEXT"), videoIds: [id] }),
+        });
+        if (!response.ok) return { error: `YouTube Music didn't add the song (${response.status})` };
+        const item = (await response.json()).queueDatas?.[0]?.content;
+        if (!song(item).videoId) return { unavailable: true };
+        song(item).musync = tag;
+        const queue = read();
+        let index = queue.selectedItemIndex + 1;
+        while (song(queue.items[index]).musync) index++;
+        element.dispatch({
+          type: "ADD_ITEMS",
+          payload: {
+            nextQueueItemId: queue.nextQueueItemId,
+            index,
+            items: [item],
+            shuffleEnabled: false,
+            shouldAssignIds: true,
+          },
+        });
+        if (!has(tag)) return { error: "YouTube Music didn't add the song" };
+      }
+    }
+
+    const now = songs();
+    if (!now.length) return { loading: true };
+    const at = read().selectedItemIndex;
+    const result = {
+      current: now[at]?.musync || "",
+      upcoming: now.slice(at + 1).flatMap((s) => s.musync || []),
+    };
+    if (action === "list") {
+      // Another playlist was started if the songs that aren't ours changed.
+      const others = now.flatMap((s) => (s.musync ? [] : s.videoId)).join();
+      result.replaced = window.__musyncOthers !== others;
+      window.__musyncOthers = others;
+    }
+    return result;
+  },
+
   state: function () {
     const player = document.getElementById("movie_player");
     const video = player?.getVideoData?.();
@@ -168,6 +245,61 @@ const soundcloud = {
     return {};
   },
 
+  // The same for SoundCloud's "Next up", through the page's own play manager.
+  queue: async function (action, tag, id) {
+    let manager = window.__musyncManager;
+    if (!manager) {
+      let load;
+      const name = "musync" + Date.now();
+      window.webpackJsonp?.push([[name], { [name]: (_m, _e, require) => (load = require) }, [[name]]]);
+      manager = Object.values(load?.c || {})
+        .map((module) => module.exports)
+        .find((e) => e?.injectExplicitQueueItem && e.removeItem && e.getQueue);
+      if (!manager) return { error: "SoundCloud is still loading" };
+      window.__musyncManager = manager;
+    }
+    const items = () => manager.getQueue()?.models || [];
+    const path = (item) => new URL(item.sound.get("permalink_url")).pathname;
+    const place = () => items().indexOf(manager.getCurrentQueueItem());
+
+    if (action === "remove") {
+      const item = items().find((item, i) => item.musync === tag && i > place());
+      if (item) manager.removeItem(item);
+    } else if (action === "add" && !items().some((item) => item.musync === tag)) {
+      const empty = !items().length;
+      const before = new Set(items());
+      const button = [...document.querySelectorAll(".searchItem:not([data-rlmo-old])")]
+        .find((e) => e.querySelector("a.soundTitle__title")?.getAttribute("href")?.split("?")[0] === id)
+        ?.querySelector(".playButton");
+      if (!button) return { error: "SoundCloud didn't show the song" };
+      // Shift-click is SoundCloud's own shortcut for "Add to Next up".
+      button.dispatchEvent(
+        new MouseEvent("click", { shiftKey: true, bubbles: true, cancelable: true, view: window }),
+      );
+      let added;
+      for (let tries = 0; tries < 20 && !added; tries++) {
+        await new Promise((done) => setTimeout(done, 100));
+        added = items().find((item) => !before.has(item) && item.explicit && path(item) === id);
+      }
+      if (!added) return { unavailable: true }; // blocked here, or for subscribers only
+      added.musync = tag;
+      if (empty) manager.playCurrent();
+    }
+
+    const now = items();
+    if (!now.length) return { loading: true };
+    const result = {
+      current: now[place()]?.musync || "",
+      upcoming: now.slice(place() + 1).flatMap((item) => item.musync || []),
+    };
+    if (action === "list") {
+      const others = now.flatMap((item) => (item.musync ? [] : path(item))).join();
+      result.replaced = window.__musyncOthers !== others;
+      window.__musyncOthers = others;
+    }
+    return result;
+  },
+
   state: function () {
     const badge = document.querySelector(".playbackSoundBadge__titleLink");
     const bar = document.querySelector(".playbackTimeline__progressWrapper");
@@ -242,6 +374,7 @@ const commands = {
     play: (a) => inPage("ytmusic", ytmusic.play, a.id, a.position),
     control: (a) => inPage("ytmusic", ytmusic.control, a.action, a.position ?? 0),
     state: () => inPage("ytmusic", ytmusic.state),
+    queue: (a) => inPage("ytmusic", ytmusic.queue, a.action, a.tag ?? "", a.id ?? ""),
   },
   soundcloud: {
     async search(a) {
@@ -273,6 +406,7 @@ const commands = {
     },
     control: (a) => inPage("soundcloud", soundcloud.control, a.action, a.position ?? 0),
     state: () => inPage("soundcloud", soundcloud.state),
+    queue: (a) => inPage("soundcloud", soundcloud.queue, a.action, a.tag ?? "", a.id ?? ""),
   },
 };
 

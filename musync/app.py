@@ -78,7 +78,6 @@ class App(QObject):
         panel.add_requested.connect(self.party.add)
         panel.remove_requested.connect(self.party.remove)
         self.party.search_done.connect(panel.show_results)
-        self.party.pause_player.connect(lambda: self.media.send("pause"))
         connections = self.window.connections
         connections.spotify_connect.connect(self.party.connect_spotify)
         connections.spotify_disconnect.connect(self.party.disconnect_spotify)

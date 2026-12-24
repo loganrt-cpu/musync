@@ -1,24 +1,19 @@
-"""The party's shared queue. The host's app owns it; everyone can change it.
+"""The party's shared queue: the songs Musync put in the host's own music app.
 
-Two modes:
-- a queued song is playing: the queue keeps its own clock and everyone,
-  host included, follows it;
-- otherwise the party hears whatever the host's own player is playing.
+The host's app plays them and carries on with its playlist afterwards. This
+keeps the list everyone sees in step with it, and `LeaderQueue` makes the
+changes people ask for.
 """
 
 from __future__ import annotations
 
 import secrets
-import time
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
-from .matching import Song
+from .follower import Player, PlayerError, Queued, Unavailable
+from .matching import Song, rank
 
 MAX_ITEMS = 50
-LEAD_IN = 1.5  # a song's clock starts below zero, giving players time to load
-IDLE_SECONDS = 1.5  # how long the host's player must be quiet before we take over
-RESTART_AFTER = 5.0  # past this, "previous" restarts the song
 
 
 @dataclass(frozen=True)
@@ -41,112 +36,129 @@ class HostState:
     by: str = ""  # who queued it; empty for the host's own music
 
 
+@dataclass
 class PartyQueue:
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
-        self.items: list[QueueItem] = []
-        self.current: QueueItem | None = None
-        self.revision = 0
-        self._clock = clock
-        self._history: list[QueueItem] = []
-        self._playing = False
-        self._position = 0.0
-        self._at = 0.0
-        self._waiting_for: tuple | None = None  # host's own song we let finish
-        self._idle_since: float | None = None
-
-    @property
-    def playing(self) -> bool:
-        return self._playing
-
-    @property
-    def position(self) -> float:
-        return self._position + (self._clock() - self._at if self._playing else 0.0)
-
-    # Changes
+    items: list[QueueItem] = field(default_factory=list)  # still to be played
+    current: QueueItem | None = None  # playing now, if it came from the queue
+    revision: int = 0
+    placed: set[str] = field(default_factory=set)  # those of `items` in the host's app
+    unwanted: list[str] = field(default_factory=list)  # removed, but still in the app
+    _known: dict[str, QueueItem] = field(default_factory=dict)
 
     def add(self, item: QueueItem) -> bool:
-        if len(self.items) >= MAX_ITEMS or any(i.id == item.id for i in self.items):
+        if len(self.items) >= MAX_ITEMS or item.id in self._known:
             return False
-        self.items.append(item)
-        self.revision += 1
+        self._known[item.id] = item
+        self._change([*self.items, item])
         return True
 
     def remove(self, item_id: str) -> bool:
         kept = [i for i in self.items if i.id != item_id]
         if len(kept) == len(self.items):
             return False
-        self.items = kept
-        self.revision += 1
+        if item_id in self.placed:
+            self.placed.discard(item_id)
+            self.unwanted.append(item_id)
+        self._change(kept)
         return True
 
-    def set_length(self, song: Song, length: float) -> None:
-        """Fill in a length the search didn't know, once somebody's player does."""
-        if self.current and self.current.song == song and not song.duration and length > 0:
-            self.current = replace(self.current, song=replace(song, duration=length))
-
-    # Controls
-
-    def handles(self, action: str) -> bool:
-        """False if `action` should go to the host's own player instead."""
-        if action == "next":
-            return bool(self.items)
-        return self.current is not None
-
-    def do(self, action: str) -> None:
-        if action == "next":
-            self._advance()
-        elif self.current is None:
-            return
-        elif action == "play_pause":
-            self._position, self._at, self._playing = self.position, self._clock(), not self._playing
-        elif action == "previous":
-            if self.position < RESTART_AFTER and self._history:
-                self.items.insert(0, self.current)
-                self.revision += 1
-                self._start(self._history.pop())
-            else:
-                self._start(self.current)
-
-    def finish(self) -> None:
-        """Hand the party back to the host's own player."""
-        self._history = self._history[-19:] + ([self.current] if self.current else [])
-        self.current = self._waiting_for = self._idle_since = None
-
-    def _start(self, item: QueueItem) -> None:
-        self.current = item
-        self._position, self._at, self._playing = -LEAD_IN, self._clock(), True
-
-    def _advance(self) -> None:
-        self.finish()
-        if self.items:
-            item = self.items.pop(0)
+    def _change(self, items: list[QueueItem]) -> None:
+        if items != self.items:
+            self.items = items
             self.revision += 1
-            self._start(item)
 
-    # Playback
+    @property
+    def busy(self) -> bool:
+        """Whether there's a reason to look at the host's app at all."""
+        return bool(self.items or self.unwanted or self.current)
 
-    def step(self, own: HostState) -> HostState:
-        """What the party should hear now, given what the host's player does."""
-        if self.current:
-            length = self.current.song.duration
-            if length and self.position >= length:
-                self._advance()
-        elif self.items and self._own_music_done(own):
-            self._advance()
-        if self.current:
-            return HostState(self.current.song, self._playing, self.position, self.current.by)
-        if not self.items:
-            self._waiting_for = self._idle_since = None
-        return own
+    @property
+    def waiting(self) -> QueueItem | None:
+        """The next song that isn't in the host's app yet."""
+        return next((i for i in self.items if i.id not in self.placed), None)
 
-    def _own_music_done(self, own: HostState) -> bool:
-        """Let the host's current song finish before the queue takes over."""
-        now = self._clock()
-        if own.song is None or not own.playing:
-            if self._idle_since is None:
-                self._idle_since = now
-            return now - self._idle_since >= IDLE_SECONDS
-        self._idle_since = None
-        if self._waiting_for is None:
-            self._waiting_for = own.song.key
-        return own.song.key != self._waiting_for
+    def put(self, item: QueueItem) -> None:
+        """`item` is in the host's app now."""
+        if item in self.items:
+            self.placed.add(item.id)
+        else:
+            self.unwanted.append(item.id)  # removed in the meantime
+
+    def mirror(self, app: Queued) -> None:
+        """Take over what the host's app has: played, moved or removed songs."""
+        self.current = self._known.get(app.current)
+        ahead = [
+            self._known[tag]
+            for tag in app.upcoming
+            if tag in self._known and tag not in self.unwanted
+        ]
+        found = {i.id for i in ahead}
+        # Starting another playlist wipes the app's queue. Those songs go back in.
+        left = [
+            i
+            for i in self.items
+            if i.id not in found
+            and i.id != app.current
+            and (i.id not in self.placed or app.replaced)
+        ]
+        self.placed = found
+        self._change((ahead + left)[:MAX_ITEMS])
+
+
+class LeaderQueue:
+    """Puts the party's songs in the host's music app, and takes them out."""
+
+    def __init__(self, queue: PartyQueue) -> None:
+        self._queue = queue
+        self._player: Player | None = None
+
+    @property
+    def busy(self) -> bool:
+        return self._queue.busy or bool(self._player and self._player.skipping)
+
+    async def step(self, player: Player, idle: bool = False) -> str:
+        """Do what's needed next. Returns a problem to show, if any.
+
+        `idle` means nothing at all is loaded in the host's player.
+        """
+        queue = self._queue
+        if self._player is not player:
+            await self._move_to(player)
+        while queue.unwanted:
+            await player.dequeue(queue.unwanted[0])
+            queue.unwanted.pop(0)
+        if queue.placed or queue.current or player.skipping:
+            app = await player.queued()
+            if app:
+                queue.mirror(app)
+        item = queue.waiting
+        if item is None:
+            return ""
+        matches = rank(item.song, await player.find(item.song))
+        if not matches:
+            queue.remove(item.id)
+            return f"Couldn't find {item.song.title[:30]} on {player.label}"
+        for song in matches[:3]:
+            if item not in queue.items:
+                return ""  # removed while we were looking for it
+            try:
+                await player.enqueue(song, item.id, idle)
+            except Unavailable:
+                continue
+            queue.put(item)
+            return ""
+        queue.remove(item.id)
+        return f"{player.label} can't play {item.song.title[:30]}"
+
+    async def _move_to(self, player: Player) -> None:
+        """The host switched services: take our songs along."""
+        old, self._player = self._player, player
+        queue = self._queue
+        leftover = [*queue.placed, *queue.unwanted]
+        queue.placed, queue.unwanted, queue.current = set(), [], None
+        if old:
+            try:
+                for tag in leftover:
+                    await old.dequeue(tag)
+            except PlayerError:
+                pass  # it's closed, and its queue with it

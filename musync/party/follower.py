@@ -27,6 +27,19 @@ class PlayerState:
     reported: str = ""  # the title the page gives Windows, where known
 
 
+@dataclass(frozen=True)
+class Queued:
+    """The party's songs in a player's own queue, by the tags they were given."""
+
+    current: str = ""  # playing now; empty for any other song
+    upcoming: tuple[str, ...] = ()
+    replaced: bool = False  # another playlist was started since the last look
+
+
+class Unavailable(PlayerError):
+    """The service has the song, but won't play it here."""
+
+
 class Player(ABC):
     """A service that can be told to play one particular song."""
 
@@ -35,6 +48,8 @@ class Player(ABC):
     poll_seconds = 1.0
     # Stop this close to the end, before the player repeats or autoplays.
     end_margin = 0.35
+    # Removed songs are still in its queue, to be skipped when they come up.
+    skipping = False
 
     @abstractmethod
     async def find(self, song: Song) -> list[Song]: ...
@@ -48,6 +63,21 @@ class Player(ABC):
     async def seek(self, position: float) -> None: ...
     @abstractmethod
     async def state(self) -> PlayerState | None: ...
+
+    # Only the host's player gets these. They must leave its playlist alone.
+
+    @abstractmethod
+    async def enqueue(self, song: Song, tag: str, idle: bool) -> None:
+        """Play after the current song and what we queued earlier.
+
+        If nothing is loaded (`idle`, or the player can tell), start it.
+        """
+
+    @abstractmethod
+    async def dequeue(self, tag: str) -> None: ...
+    @abstractmethod
+    async def queued(self) -> Queued | None:
+        """None if it can't be told right now."""
 
 
 @dataclass(frozen=True)
@@ -82,7 +112,6 @@ class Follower:
         self.player = player
         self._clock = clock
         self._lead = 0.0  # how late this player lands after a jump
-        self.stop_at_end = True  # False: let the player carry on by itself
         self.wait = player.poll_seconds  # until the next step
         self._song: Song | None = None
         self._reset()
@@ -142,7 +171,7 @@ class Follower:
         if self._ended or self._just_ended(state, now):
             self._ended = True
             if not self._restarted(target, now):
-                if self.stop_at_end and state and state.playing:
+                if state and state.playing:
                     await self.player.pause()
                 return Status(WAITING)
             self._ended, self._ends_at = False, None
@@ -194,8 +223,7 @@ class Follower:
         if state.duration and state.playing:
             left = state.duration - position
             self._ends_at = now + left
-            if self.stop_at_end:
-                self.wait = min(self.wait, max(0.05, left - self.player.end_margin / 2))
+            self.wait = min(self.wait, max(0.05, left - self.player.end_margin / 2))
 
     def _just_ended(self, state: PlayerState | None, now: float) -> bool:
         if self._ends_at is None or now < self._ends_at - self.player.end_margin:
@@ -219,7 +247,7 @@ class Follower:
         if self._rewound_at is None:
             self._rewound_at = now
         if target.position_at(now) >= 0 and now - self._rewound_at < REWIND_SECONDS:
-            return False  # only the queue counts in from below zero
+            return False  # only 2.4 and older hosts count in from below zero
         self._rewound_at = None
         return True
 

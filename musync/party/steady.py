@@ -28,12 +28,6 @@ class Steady:
         self._jumped_at: float | None = None
         self._stale: tuple[float, float] | None = None  # new song's start, old position then
 
-    def note(self, state: HostState) -> None:
-        """Remember what the party heard from the queue."""
-        if state.song:
-            self._last, self._at = state, self._clock()
-            self._jumped_at = self._stale = None
-
     def update(self, state: HostState) -> HostState:
         if state.song is None:
             return state

@@ -11,8 +11,9 @@ from websockets.exceptions import InvalidStatus
 
 from musync.party.browser import EXTENSION_ORIGIN, BrowserBridge, BrowserPlayer
 from musync.party.engine import PositionGuess
-from musync.party.follower import PlayerError
+from musync.party.follower import PlayerError, Queued
 from musync.party.matching import Song
+from musync.party.queue import LeaderQueue, PartyQueue, QueueItem
 from musync.party.spotify import SpotifyAccount, SpotifyPlayer
 
 EXTENSION = Path(__file__).parent.parent / "browser_extension"
@@ -132,3 +133,85 @@ def test_position_guess():
     assert guess.update("a", True, 14) == 4
     assert guess.update("a", False, 20) == 4
     assert guess.update("b", True, 21) == 0
+
+
+def test_spotify_queue(tmp_path):
+    def now(track):
+        answers["/me/player"] = (200, {"item": track, "progress_ms": 0, "is_playing": True}, {})
+
+    def track(name):
+        return {**TRACK, "id": name, "name": f"Song {name}"}
+
+    def song(name):
+        return Song(f"Song {name}", "A", 200, name)
+
+    answers = {"/me/player/queue": (200, {"queue": []}, {}), "/me/player/next": (204, {}, {})}
+    now(track("mine"))
+    account = FakeAccount(tmp_path, answers)
+    player = SpotifyPlayer(account)
+
+    def posts():
+        return [path for method, path, _ in account.sent if method != "GET"]
+
+    async def scenario():
+        for name in "xyz":
+            await player.enqueue(song(name), name, False)
+        assert posts() == [f"/me/player/queue?uri=spotify%3Atrack%3A{n}" for n in "xyz"]
+        await player.dequeue("y")
+        assert (await player.queued()).upcoming == ("x", "z")
+        now(track("x"))
+        assert await player.queued() == Queued("x", ("z",))
+        now(track("y"))  # was removed, so it's skipped
+        assert (await player.queued()).current == ""
+        assert posts()[-1] == "/me/player/next" and len(posts()) == 4
+        now(track("z"))
+        assert await player.queued() == Queued("z", ())
+        now(track("y"))  # from the playlist this time
+        assert await player.queued() == Queued("", ())
+        assert len(posts()) == 4
+
+        await player.enqueue(song("w"), "w", False)
+        answers["/me/player/queue"] = (200, {"queue": [track("w")]}, {})
+        for _ in range(3):
+            assert (await player.queued()).upcoming == ("w",)
+        answers["/me/player/queue"] = (200, {"queue": [track("mine")]}, {})  # removed in Spotify
+        for _ in range(6):
+            left = (await player.queued()).upcoming
+        assert left == ()
+
+    asyncio.run(scenario())
+
+
+def test_song_removed_from_spotify_is_skipped_even_if_it_was_the_last(tmp_path):
+    current = {"item": {**TRACK, "id": "mine", "name": "Mine"}, "is_playing": True}
+    answers = {
+        "/me/player": (200, current, {}),
+        "/me/player/queue": (200, {"queue": [TRACK]}, {}),
+        "/me/player/next": (204, {}, {}),
+        "/search": (200, {"tracks": {"items": [TRACK]}}, {}),
+    }
+    account = FakeAccount(tmp_path, answers)
+    player, queue = SpotifyPlayer(account), PartyQueue()
+    leader, item = LeaderQueue(queue), QueueItem.new(Song("T", "A", 200), "Ann")
+    queue.add(item)
+    asyncio.run(leader.step(player))
+    queue.remove(item.id)
+    asyncio.run(leader.step(player))
+    assert not queue.busy and leader.busy
+    current["item"] = TRACK
+    asyncio.run(leader.step(player))
+    assert account.sent[-1][:2] == ("POST", "/me/player/next") and not leader.busy
+
+
+def test_spotify_queue_with_nothing_playing(tmp_path):
+    answers = {
+        "/me/player": (204, {}, {}),
+        "/me/player/devices": (200, {"devices": [{"id": "pc", "type": "Computer"}]}, {}),
+        "/me/player/play": (204, {}, {}),
+    }
+    player = SpotifyPlayer(FakeAccount(tmp_path, answers))
+    with pytest.raises(PlayerError, match="Press play"):  # its playlist is only paused
+        asyncio.run(player.enqueue(Song("T", "A", 200, "t1"), "tag", False))
+    asyncio.run(player.enqueue(Song("T", "A", 200, "t1"), "tag", True))
+    answers["/me/player"] = (200, {"item": TRACK, "progress_ms": 0, "is_playing": True}, {})
+    assert asyncio.run(player.queued()) == Queued("tag", ())

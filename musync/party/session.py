@@ -7,11 +7,11 @@ import secrets
 import time
 import traceback
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .. import __version__
 from .follower import Status, Target
-from .matching import Song, cover_address
+from .matching import Song, cover_address, same_song, score
 from .protocol import ClockSync, Sealer
 from .queue import MAX_ITEMS, HostState, PartyQueue, QueueItem
 from .steady import Steady
@@ -24,7 +24,7 @@ TICK_SECONDS = 0.25
 ACTIONS = ("previous", "play_pause", "next")
 MESSAGES = {
     "here", "state", "ping", "pong", "command", "bye",
-    "queue", "queue_add", "queue_remove", "length",
+    "queue", "queue_add", "queue_remove",
 }  # fmt: skip
 
 
@@ -102,7 +102,8 @@ class PartySession:
         self._on_command = on_command
         self._open_control = open_control
         self._clock = clock
-        self.queue = PartyQueue(clock)  # only the host's is in charge
+        self.queue = PartyQueue()  # only the host's is used
+        self.problem = ""  # what keeps the host's queue from working
         self._steady = Steady(clock)
         self.items: list[QueueItem] = []  # what everyone sees as "up next"
         self.now_playing: tuple[Song, str] | None = None  # song, who queued it
@@ -161,9 +162,7 @@ class PartySession:
         """This player knows how long the song is; tell the host if it doesn't."""
         if song.duration:
             return
-        if self.host:
-            self.queue.set_length(song, length)
-        else:
+        if not self.host:  # hosts up to 2.4 run the queue by it
             self._send("length", song=_pack(song), length=length)
 
     def leave(self) -> None:
@@ -198,14 +197,20 @@ class PartySession:
         while True:
             try:
                 own = self._steady.update(await self._read_host())
-                state = self.queue.step(own)
-                if state.by:
-                    self._steady.note(state)
-                self._broadcast(state)
+                self._broadcast(self._credit(own))
                 self._share_queue()
             except Exception:
                 traceback.print_exc()
             await asyncio.sleep(TICK_SECONDS)
+
+    def _credit(self, state: HostState) -> HostState:
+        """Say who queued the song, if it came from the queue."""
+        item, song = self.queue.current, state.song
+        if item is None or song is None:
+            return state
+        if not same_song(item.song, song) and score(item.song, song) < 0.6:
+            return state  # the player has moved on already
+        return replace(state, by=item.by, song=replace(song, cover=item.song.cover))
 
     def _change_queue(self, changed: bool) -> None:
         if changed:
@@ -244,7 +249,7 @@ class PartySession:
             old, at = self._sent
             expected = old.position + (now - at if old.playing else 0)
             same = (
-                old.playing == state.playing
+                (old.playing, old.by) == (state.playing, state.by)
                 and (old.song and old.song.key) == (state.song and state.song.key)
                 and abs(expected - state.position) < 0.7
             )
@@ -273,7 +278,7 @@ class PartySession:
                     status, pause = Status("Something went wrong, retrying", ok=False), 3.0
                 self._set_status(status)
             elif self.host:
-                self._set_status(Status("Hosting"))
+                self._set_status(Status(self.problem or "Hosting", ok=not self.problem))
             until = self._clock() + pause
             while (left := until - self._clock()) > 0:
                 await asyncio.sleep(min(left, TICK_SECONDS))
@@ -287,10 +292,7 @@ class PartySession:
     def target(self) -> Target | None:
         """What this PC should be playing, by our clock. None: leave it alone."""
         if self.host:
-            item = self.queue.current
-            if item is None:
-                return None  # the party is hearing our own player
-            return Target(item.song, self.queue.playing, self.queue.position, self._clock())
+            return None  # the party is hearing our own player
         remote = self._remote
         if remote is None:
             return None
@@ -398,11 +400,6 @@ class PartySession:
     def _got_queue_remove(self, sender: str, message: dict) -> None:
         if self.host and sender in self.members:
             self._change_queue(self.queue.remove(_text(message.get("id"), 32)))
-
-    def _got_length(self, sender: str, message: dict) -> None:
-        song = _song(message.get("song"))
-        if self.host and song and sender in self.members:
-            self.queue.set_length(song, min(36000.0, _number(message.get("length"))))
 
     def _got_bye(self, sender: str, _message: dict) -> None:
         self._drop(sender)

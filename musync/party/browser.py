@@ -11,7 +11,7 @@ from collections.abc import Callable
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
-from .follower import Player, PlayerError, PlayerState
+from .follower import Player, PlayerError, PlayerState, Queued, Unavailable
 from .matching import Song, cover_address, search_text
 
 PORT = 47831
@@ -68,7 +68,9 @@ class BrowserBridge:
             return
         waiting = self._pending.get(message.get("id"))
         if waiting and not waiting.done():
-            if "error" in message:
+            if "is not a function" in str(message.get("error")):
+                waiting.set_exception(PlayerError("Restart your browser to update the extension"))
+            elif "error" in message:
                 waiting.set_exception(PlayerError(str(message["error"])[:200]))
             else:
                 waiting.set_result(message.get("result") or {})
@@ -144,3 +146,18 @@ class BrowserPlayer(Player):
             artist=str(raw["artist"]),
             reported=str(raw.get("reported") or ""),
         )
+
+    async def enqueue(self, song: Song, tag: str, idle: bool) -> None:
+        result = await self._bridge.call(self.site, "queue", action="add", tag=tag, id=song.id)
+        if result.get("unavailable"):
+            raise Unavailable(f"{self.label} can't play this song")
+
+    async def dequeue(self, tag: str) -> None:
+        await self._bridge.call(self.site, "queue", action="remove", tag=tag)
+
+    async def queued(self) -> Queued | None:
+        raw = await self._bridge.call(self.site, "queue", action="list")
+        if raw.get("loading"):
+            return None
+        upcoming = tuple(str(tag) for tag in raw["upcoming"])
+        return Queued(str(raw["current"]), upcoming, raw["replaced"] is True)

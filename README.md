@@ -111,18 +111,24 @@ same second.
 2. The others paste the code and click **Join**.
 3. Anyone can search for a song and click **Add**, or remove a song with ✕.
 
-Everyone moves on together when a song ends. Skip plays the next song in the
-queue, back restarts the song (or returns to the previous one right after it
-starts), and pause pauses everybody.
+The party hears what the host's music app plays, and the queue lives in that
+app: an added song goes right after the current one (and after songs the party
+added before it), and a removed song is taken out again. The host's playlist
+isn't interrupted and carries on after the queue. Skip, back and pause work on
+the host's app too, and everyone follows.
 
-When the queue is empty, the party hears whatever the host plays in their own
-player. A song added meanwhile starts when the host's current song ends, or
-straight away if you press skip or the host isn't playing anything. The queue
-holds 50 songs and lasts as long as the host stays in the party.
+- If nothing is loaded in the host's app, the first song starts straight away.
+  If it's only paused, songs wait in its queue until the host presses play.
+- If the host starts another playlist, the party's songs are added to it.
+- Spotify doesn't let apps take songs out of its queue. A removed song stays
+  visible there, and Musync skips it when it comes up, so you may hear the
+  first few seconds.
+- The queue holds 50 songs. Songs that haven't played when the party ends stay
+  in the host's app.
 
-Everyone who wants to hear or search the queue, the host included, needs one
-service the app can tell to play a particular song. A host without one can
-still share what their own player is playing.
+Everyone who wants to hear the party, add songs by searching or host a queue
+needs one service from this table. For the host it has to be the one they are
+listening on. A host without one can still share what they are playing.
 
 | Service       | What you need                                                      |
 | ------------- | ------------------------------------------------------------------ |
@@ -273,7 +279,7 @@ Parties live in `musync/party/`:
 | `matching.py`  | Finds the same recording on another service              |
 | `protocol.py`  | Party codes, encryption, clock sync                      |
 | `session.py`   | One party: members, host state, requests                 |
-| `queue.py`     | The shared queue and its clock                           |
+| `queue.py`     | The shared queue, kept in the host's own music app        |
 | `steady.py`    | Steadies the host's song between two tracks              |
 | `follower.py`  | Makes a player follow the host and corrects drift        |
 | `browser.py`   | YouTube Music and SoundCloud, through `browser_extension/` |

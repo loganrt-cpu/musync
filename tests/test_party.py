@@ -2,11 +2,11 @@ import asyncio
 
 import pytest
 
-from musync.party.follower import Follower, Player, PlayerState, Target
+from musync.party.follower import Follower, Player, PlayerError, PlayerState, Queued, Target, Unavailable
 from musync.party.matching import MAX_COVER
 from musync.party.matching import Song, clean_title, rank, score, search_text
 from musync.party.protocol import ClockSync, Sealer, new_code, parse_code
-from musync.party.queue import LEAD_IN, MAX_ITEMS, HostState, PartyQueue, QueueItem
+from musync.party.queue import MAX_ITEMS, HostState, LeaderQueue, PartyQueue, QueueItem
 from musync.party.session import PartySession
 
 RICK = Song("Never Gonna Give You Up", "Rick Astley", 213)
@@ -127,6 +127,11 @@ class FakePlayer(Player):
     async def seek(self, position):
         self.calls.append("seek")
         self.pos, self.at = position, self.clock() + self.seek_delay
+
+    async def enqueue(self, song, tag, idle):
+        raise NotImplementedError  # only the host's player
+
+    dequeue = queued = enqueue
 
     async def state(self):
         if self.current is None:
@@ -307,69 +312,139 @@ SHELTER = Song("Shelter", "Porter Robinson", 219)
 IDLE = HostState(None, False, 0)
 
 
-def test_queue_plays_in_order_then_hands_back():
-    clock = Clock()
-    q = PartyQueue(clock)
-    own = HostState(RICK, True, 100)
-    q.add(QueueItem.new(FLUME, "A"))
-    q.add(QueueItem.new(SHELTER, "B"))
-    assert q.step(own).song == RICK  # the host's song may finish first
-    state = q.step(HostState(Song("Autoplay", "X"), True, 0))
-    assert (state.song, state.by, state.position) == (FLUME, "A", -LEAD_IN)
-    clock.now += 235 + LEAD_IN
-    assert q.step(own).song == SHELTER and q.items == []
-    clock.now += 100
-    assert q.step(own).position == pytest.approx(100 - LEAD_IN)
-    clock.now += 200
-    assert q.step(own) == own  # queue over
+class QueueApp(Player):
+    """The host's music app: a playlist, with the party's songs put in between."""
+
+    label = "HostTunes"
+    poll_seconds = 0.1
+
+    def __init__(self, playlist, catalog):
+        self.songs, self.catalog = [(song, "") for song in playlist], catalog
+        self.at, self.last, self.broken = 0, None, False
+
+    def titles(self):
+        return [song.title for song, _ in self.songs]
+
+    async def find(self, song):
+        return [s for s in self.catalog if s.title == song.title]
+
+    async def enqueue(self, song, tag, idle):
+        if self.broken:
+            raise PlayerError("closed")
+        if song.id == "blocked":
+            raise Unavailable
+        place = self.at + 1
+        while place < len(self.songs) and self.songs[place][1]:
+            place += 1
+        self.songs.insert(place, (song, tag))
+
+    async def dequeue(self, tag):
+        self.songs = [s for s in self.songs if s[1] != tag]
+
+    async def queued(self):
+        others = [s for s, tag in self.songs if not tag]
+        replaced, self.last = others != self.last, others
+        tags = [tag for _, tag in self.songs]
+        return Queued(tags[self.at], tuple(t for t in tags[self.at + 1 :] if t), replaced)
+
+    async def play(self, song, position): ...
+    async def pause(self): ...
+    async def resume(self): ...
+    async def seek(self, position): ...
+    async def state(self): ...
 
 
-def test_queue_starts_soon_when_host_plays_nothing():
-    clock = Clock()
-    q = PartyQueue(clock)
-    q.step(IDLE)
-    q.add(QueueItem.new(FLUME, "A"))
-    assert q.step(IDLE).song is None
-    clock.now += 2
-    assert q.step(IDLE).song == FLUME
+MINE = [Song(f"Playlist {n}", "Host", 200) for n in range(1, 4)]
 
 
-def test_queue_controls():
-    clock = Clock()
-    q = PartyQueue(clock)
-    assert not q.handles("next") and not q.handles("play_pause")
-    for song in (FLUME, SHELTER):
-        q.add(QueueItem.new(song, "A"))
-    assert q.handles("next")
-    q.do("next")
-    clock.now += 11.5
-    q.do("play_pause")
-    clock.now += 50
-    assert (q.step(IDLE).position, q.step(IDLE).playing) == (10.0, False)
-    q.do("play_pause")
-    q.do("previous")  # restarts, as we're 10 s in
-    assert q.current.song == FLUME and q.position < 0
-    q.do("next")
-    q.do("previous")  # right after a skip: back to the song before
-    assert q.current.song == FLUME and [i.song for i in q.items] == [SHELTER]
-    q.do("next")
-    assert not q.handles("next")  # nothing left; goes to the host's player
+def make_queue(*songs):
+    queue, app = PartyQueue(), QueueApp(MINE, [RICK, FLUME, SHELTER])
+    leader = LeaderQueue(queue)
+    for song in songs:
+        queue.add(QueueItem.new(song, "A"))
+
+    def step(times=1, player=app):
+        return [asyncio.run(leader.step(player)) for _ in range(times)][-1]
+
+    return queue, app, step
 
 
-def test_queue_limits_and_unknown_length():
-    clock = Clock()
-    q = PartyQueue(clock)
-    assert all(q.add(QueueItem.new(FLUME, "A")) for _ in range(MAX_ITEMS))
-    assert not q.add(QueueItem.new(FLUME, "A"))
-    assert q.remove(q.items[3].id) and not q.remove("nope")
-    q = PartyQueue(clock)
-    endless = Song("Loop", "X")
-    q.add(QueueItem.new(endless, "A"))
-    q.do("next")
-    clock.now += 1000
-    assert q.step(IDLE).song == endless
-    q.set_length(endless, 90)
-    assert q.step(IDLE).song is None
+def up_next(queue):
+    return [i.song.title for i in queue.items]
+
+
+def test_queued_songs_play_next_and_the_playlist_carries_on():
+    queue, app, step = make_queue(FLUME, SHELTER)
+    step(3)
+    assert app.titles() == ["Playlist 1", FLUME.title, SHELTER.title, "Playlist 2", "Playlist 3"]
+    app.at = 1
+    step()
+    assert queue.current.song == FLUME and up_next(queue) == [SHELTER.title]
+    queue.add(QueueItem.new(RICK, "B"))  # behind the party's other song
+    step(2)
+    assert app.titles()[2:5] == [SHELTER.title, RICK.title, "Playlist 2"]
+    app.at = 4
+    step()
+    assert queue.current is None and queue.items == [] and not queue.busy
+
+
+def test_removing_takes_the_song_out_of_the_app():
+    queue, app, step = make_queue(FLUME, SHELTER)
+    step(3)
+    assert queue.remove(queue.items[0].id) and not queue.remove("nope")
+    step()
+    assert app.titles() == ["Playlist 1", SHELTER.title, "Playlist 2", "Playlist 3"]
+    del app.songs[1]  # the host removes it in the app itself
+    step()
+    assert queue.items == []
+
+
+def test_going_back_brings_a_song_back():
+    queue, app, step = make_queue(FLUME)
+    step(2)
+    app.at = 1
+    step()
+    assert queue.items == []
+    app.at = 0
+    step()
+    assert queue.current is None and up_next(queue) == [FLUME.title]
+
+
+def test_another_playlist_keeps_the_partys_songs():
+    queue, app, step = make_queue(FLUME, SHELTER)
+    step(3)
+    app.songs = [(Song("Other 1", "Host"), ""), (Song("Other 2", "Host"), "")]
+    step(3)
+    assert app.titles() == ["Other 1", FLUME.title, SHELTER.title, "Other 2"]
+
+
+def test_changing_service_takes_the_queue_along():
+    queue, app, step = make_queue(FLUME)
+    step(2)
+    other = QueueApp(MINE, [FLUME])
+    step(2, other)
+    assert app.titles() == [s.title for s in MINE] and FLUME.title in other.titles()
+
+
+def test_queue_problems():
+    queue, app, step = make_queue(Song("Unknown", "X"), FLUME)
+    assert "Couldn't find Unknown on HostTunes" in step()
+    assert up_next(queue) == [FLUME.title]
+    app.broken = True
+    with pytest.raises(PlayerError):
+        step()
+    app.broken = False
+    step()
+    assert app.titles().count(FLUME.title) == 1  # tried again
+    queue, app, step = make_queue(FLUME, SHELTER)
+    blocked = [Song(s.title, s.artist, s.duration, "blocked") for s in (FLUME, SHELTER)]
+    app.catalog = [blocked[0], FLUME, blocked[1]]
+    step()
+    assert FLUME.title in app.titles()  # the next match was fine
+    assert "can't play Shelter" in step() and up_next(queue) == [FLUME.title]
+    queue = PartyQueue()
+    assert all(queue.add(QueueItem.new(FLUME, "A")) for _ in range(MAX_ITEMS))
+    assert not queue.add(QueueItem.new(FLUME, "A"))
 
 
 def test_follower_waits_for_the_starting_gun():
@@ -386,19 +461,29 @@ def test_everyone_can_add_and_remove():
 
         relay, sealer = Relay(0.01), Sealer(new_code())
         loop = asyncio.get_running_loop()
-        heard = {}
+        app, heard = QueueApp(MINE, [RICK, FLUME, SHELTER]), {}
+
+        async def read():
+            return HostState(app.songs[app.at][0], True, 10.0)
 
         def follower(name):
             async def follow_target(target):
-                heard[name] = (target.song and target.song.title, round(target.position, 1))
+                heard[name] = target.song and target.song.title
                 return Status("In sync"), 0.05
 
             return follow_target
 
-        host = make_member(relay, sealer, True, loop.time, follower("host"))
+        host = make_member(relay, sealer, True, loop.time, follower("host"), read)
         ann = make_member(relay, sealer, False, loop.time, follower("ann"))
         bob = make_member(relay, sealer, False, loop.time, follower("bob"))
-        tasks = [asyncio.create_task(m.run()) for m in (host, ann, bob)]
+        leader = LeaderQueue(host.queue)
+
+        async def lead():
+            while True:
+                await leader.step(app)
+                await asyncio.sleep(0.02)
+
+        tasks = [asyncio.create_task(t) for t in (host.run(), ann.run(), bob.run(), lead())]
         await asyncio.sleep(0.4)
 
         def titles(member):
@@ -409,27 +494,33 @@ def test_everyone_can_add_and_remove():
         bob.add(SHELTER)
         await asyncio.sleep(0.05)
         host.add(RICK)
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(0.4)
         assert titles(host) == titles(ann) == titles(bob) == [
             FLUME.title, SHELTER.title, RICK.title
         ]  # fmt: skip
+        assert app.titles()[1:4] == titles(host)
+        assert heard == {"ann": "Playlist 1", "bob": "Playlist 1"}  # nothing was cut off
         bob.remove(ann.items[2].id)  # removes the host's song
-        await asyncio.sleep(0.1)
-        assert titles(host) == titles(ann) == [FLUME.title, SHELTER.title]
+        await asyncio.sleep(0.4)
+        assert titles(host) == titles(ann) == app.titles()[1:3] == [FLUME.title, SHELTER.title]
 
-        await asyncio.sleep(2.2)  # the host plays nothing, so the queue starts
-        assert {song for song, _ in heard.values()} == {FLUME.title} and len(heard) == 3
+        app.at = 1  # the host's app moves on by itself
+        await asyncio.sleep(1)
+        assert heard == {"ann": FLUME.title, "bob": FLUME.title}
         assert ann.now_playing == (FLUME, "G") and titles(bob) == [SHELTER.title]
 
         late = make_member(relay, sealer, False, loop.time, follower("late"))
         tasks.append(asyncio.create_task(late.run()))
         await asyncio.sleep(0.8)
-        assert titles(late) == [SHELTER.title] and heard["late"][0] == FLUME.title
+        assert titles(late) == [SHELTER.title] and heard["late"] == FLUME.title
 
         ann._send("queue", items=[])  # only the host decides what the queue is
         ann._send("queue_add", id="x" * 99, song={"title": 5})
         await asyncio.sleep(0.1)
         assert titles(bob) == titles(host) == [SHELTER.title]
+        app.at = 3
+        await asyncio.sleep(1)
+        assert ann.now_playing == (MINE[1], "") and titles(ann) == []
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -521,17 +612,8 @@ def test_restart_from_the_queue_is_followed_at_once():
     start = clock.now
     _, follower = listen(player, clock, lambda t: Target(RICK, True, 190.0, start), 26)
     again = clock.now
-    heard, _ = listen(player, clock, lambda t: Target(RICK, True, -LEAD_IN, again), 6, follower)
+    heard, _ = listen(player, clock, lambda t: Target(RICK, True, -1.5, again), 6, follower)
     assert heard[-1] and heard[-1][1] < 7
-
-
-def test_last_song_leaves_the_hosts_player_alone():
-    clock = Clock()
-    player = EndingPlayer(clock, HERE, "autoplay")
-    follower, start = Follower(player, clock), clock.now
-    follower.stop_at_end = False
-    heard, _ = listen(player, clock, lambda t: Target(RICK, True, 190.0, start), 28, follower)
-    assert heard[-1][0] == "radio" and "pause" not in player.calls
 
 
 def test_buffering_near_the_end_is_not_cut_off():
