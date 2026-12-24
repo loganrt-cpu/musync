@@ -48,8 +48,17 @@ class Player(ABC):
     poll_seconds = 1.0
     # Stop this close to the end, before the player repeats or autoplays.
     end_margin = 0.35
-    # Removed songs are still in its queue, to be skipped when they come up.
+    # For players whose queue can't be taken back: songs are only handed over
+    # one at a time, once `ending` says the current one is nearly done.
+    adds_late = False
+    ending = True
+    # A song was removed after that, and has to be skipped when it comes up.
     skipping = False
+
+    @property
+    def look_seconds(self) -> float:
+        """How long the host's queue can go without a look."""
+        return self.poll_seconds
 
     @abstractmethod
     async def find(self, song: Song) -> list[Song]: ...

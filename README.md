@@ -120,9 +120,11 @@ the host's app too, and everyone follows.
 - If nothing is loaded in the host's app, the first song starts straight away.
   If it's only paused, songs wait in its queue until the host presses play.
 - If the host starts another playlist, the party's songs are added to it.
-- Spotify doesn't let apps take songs out of its queue. A removed song stays
-  visible there, and Musync skips it when it comes up, so you may hear the
-  first few seconds.
+- Spotify doesn't let apps take songs out of its queue. So with a host on
+  Spotify, Musync keeps the queue itself and hands over one song at a time,
+  20 seconds before the current one ends, or when somebody presses skip in
+  Musync. Skipping in Spotify itself goes to the playlist's next song first. A
+  song removed in those last 20 seconds is skipped when it comes up.
 - The queue holds 50 songs. Songs that haven't played when the party ends stay
   in the host's app.
 

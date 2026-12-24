@@ -110,34 +110,55 @@ class LeaderQueue:
 
     def __init__(self, queue: PartyQueue) -> None:
         self._queue = queue
-        self._player: Player | None = None
+        self.player: Player | None = None
+        self._found: dict[str, list[Song]] = {}  # for songs that are held back
+
+    @property
+    def holding(self) -> bool:
+        """Whether the next song isn't in the host's app yet, on purpose."""
+        late = self.player is not None and self.player.adds_late
+        return late and not self._queue.placed and self._queue.waiting is not None
+
+    @property
+    def hurried(self) -> bool:
+        """Whether there's something to do right away."""
+        if self.player and self.player.adds_late:
+            return self._unchecked() is not None
+        return self._queue.waiting is not None
+
+    def _unchecked(self) -> QueueItem | None:
+        return next((i for i in self._queue.items if i.id not in self._found), None)
 
     @property
     def busy(self) -> bool:
-        return self._queue.busy or bool(self._player and self._player.skipping)
+        return self._queue.busy or bool(self.player and self.player.skipping)
 
-    async def step(self, player: Player, idle: bool = False) -> str:
+    async def step(self, player: Player, idle: bool = False, now: bool = False) -> str:
         """Do what's needed next. Returns a problem to show, if any.
 
-        `idle` means nothing at all is loaded in the host's player.
+        `idle` means nothing at all is loaded in the host's player, `now` that
+        a song that is held back is needed right away.
         """
         queue = self._queue
-        if self._player is not player:
+        if self.player is not player:
             await self._move_to(player)
         while queue.unwanted:
             await player.dequeue(queue.unwanted[0])
             queue.unwanted.pop(0)
-        if queue.placed or queue.current or player.skipping:
+        if queue.placed or queue.current or player.skipping or player.adds_late:
             app = await player.queued()
             if app:
                 queue.mirror(app)
         item = queue.waiting
+        if player.adds_late and not (item and not queue.placed and (now or player.ending)):
+            item = self._unchecked()  # no hurry, but find out whether it's there
+            return await self._find(item, player) if item else ""
         if item is None:
             return ""
-        matches = rank(item.song, await player.find(item.song))
-        if not matches:
-            queue.remove(item.id)
-            return f"Couldn't find {item.song.title[:30]} on {player.label}"
+        if not player.adds_late or item.id not in self._found:
+            if problem := await self._find(item, player):
+                return problem
+        matches = self._found[item.id]
         for song in matches[:3]:
             if item not in queue.items:
                 return ""  # removed while we were looking for it
@@ -150,9 +171,18 @@ class LeaderQueue:
         queue.remove(item.id)
         return f"{player.label} can't play {item.song.title[:30]}"
 
+    async def _find(self, item: QueueItem, player: Player) -> str:
+        found = rank(item.song, await player.find(item.song))
+        if found:
+            self._found[item.id] = found
+            return ""
+        self._queue.remove(item.id)
+        return f"Couldn't find {item.song.title[:30]} on {player.label}"
+
     async def _move_to(self, player: Player) -> None:
         """The host switched services: take our songs along."""
-        old, self._player = self._player, player
+        old, self.player = self.player, player
+        self._found.clear()
         queue = self._queue
         leftover = [*queue.placed, *queue.unwanted]
         queue.placed, queue.unwanted, queue.current = set(), [], None

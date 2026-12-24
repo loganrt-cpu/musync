@@ -69,6 +69,7 @@ class App(QObject):
         self.media.track_changed.connect(self.party.set_local_track)
         self.party.view_changed.connect(self._on_party)
         self.party.command_received.connect(self._on_party_command)
+        self.party.skip_player.connect(lambda: self.media.send("next"))
         self.party.open_page.connect(lambda url: QDesktopServices.openUrl(QUrl(url)))
         panel = self.window.party
         panel.create_requested.connect(self.party.create)

@@ -18,7 +18,7 @@ from .matching import Song, score
 from .protocol import Sealer
 from .queue import HostState, LeaderQueue, QueueItem
 from .session import PartySession
-from .spotify import SpotifyAccount, SpotifyPlayer
+from .spotify import ADD_BEFORE_END, SpotifyAccount, SpotifyPlayer
 from .transport import MqttTransport
 
 
@@ -70,6 +70,7 @@ class PositionGuess:
 class PartyEngine(QObject):
     view_changed = pyqtSignal(object)  # PartyView
     command_received = pyqtSignal(str, str, bool)  # action, who asked, already done
+    skip_player = pyqtSignal()  # press "next" on the host's own player
     search_done = pyqtSignal(list, str)  # songs, problem
     open_page = pyqtSignal(str)
 
@@ -88,6 +89,7 @@ class PartyEngine(QObject):
         self._message = ""
         self._follower: Follower | None = None
         self._service = ""
+        self._leader: LeaderQueue | None = None  # when hosting
         self._host_site = ""  # whose tab the host is listening to
         self._tab: tuple[str, PlayerState | None, float] | None = None
         self._last_host = HostState(None, False, 0.0)
@@ -133,7 +135,12 @@ class PartyEngine(QObject):
         show the player.
         """
         session = self._session
-        if session is None or session.host or session.host_id is None:
+        if session is None or session.host_id is None:
+            return None
+        if session.host:
+            if action == "next" and self._leader and self._leader.holding:
+                self._post(self._start_skip)
+                return ""
             return None
         if not session.host_allows_control:
             return "Only the host can control the music"
@@ -235,7 +242,7 @@ class PartyEngine(QObject):
     def _end(self, message: str) -> None:
         if self._party:
             self._party.cancel()
-        self._party = self._session = self._follower = None
+        self._party = self._session = self._follower = self._leader = None
         self._code, self._online, self._message, self._service = "", False, message, ""
         self._publish()
 
@@ -347,13 +354,34 @@ class PartyEngine(QObject):
         self._last_host = state
         return state
 
+    def _start_skip(self) -> None:
+        self._skip = self._loop.create_task(self._skip_to_queue())
+
+    async def _skip_to_queue(self) -> None:
+        """Hand over the song we were holding back, then go to it."""
+        leader = self._leader
+        async with self._player_lock:
+            try:
+                if leader and leader.holding:
+                    await leader.step(leader.player, now=True)
+                    await asyncio.sleep(0.5)  # Spotify needs a moment to take it in
+            except PlayerError as error:
+                if self._session:
+                    self._session.problem = str(error)
+            except Exception:
+                traceback.print_exc()
+            self.skip_player.emit()
+            await asyncio.sleep(0.5)
+
     async def _lead(self, session: PartySession) -> None:
         """Keep the party's songs in our own music app's queue."""
         queue, leader, players = session.queue, LeaderQueue(session.queue), {}
+        self._leader = leader
         due, revision, heard, notice_until = 0.0, -1, None, 0.0
         while True:
             now, track = time.monotonic(), self._local
-            key = track and track.key
+            left = track.duration - track.position_now() if track and track.duration else 999
+            key = track and (track.key, left < ADD_BEFORE_END)  # it may be moved near its end
             if leader.busy and (now >= due or queue.revision != revision or key != heard):
                 changed, heard, revision = key != heard, key, queue.revision
                 try:
@@ -363,8 +391,8 @@ class PartyEngine(QObject):
                     player = players[service]
                     async with self._player_lock:
                         problem = await leader.step(player, idle=track is None)
-                    due = time.monotonic() + player.poll_seconds
-                    if queue.waiting:
+                    due = time.monotonic() + player.look_seconds
+                    if leader.hurried:
                         due = 0.0
                     elif changed:  # the service itself may hear of the new song later
                         due = min(due, time.monotonic() + 1.5)

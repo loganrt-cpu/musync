@@ -26,6 +26,7 @@ CALLBACK_PORT = 47832
 REDIRECT_URI = f"http://127.0.0.1:{CALLBACK_PORT}/callback"
 SCOPES = "user-read-playback-state user-modify-playback-state"
 LOGIN_SECONDS = 180
+ADD_BEFORE_END = 20.0  # leaves room for crossfading, which is up to 12 s
 
 
 class SpotifyAccount:
@@ -229,6 +230,7 @@ class SpotifyPlayer(Player):
     tolerance = 1.2
     poll_seconds = 3.0  # stay well inside the rate limit
     end_margin = 0.9  # commands go through Spotify's servers
+    adds_late = True
 
     def __init__(self, account: SpotifyAccount) -> None:
         self._account = account
@@ -237,6 +239,8 @@ class SpotifyPlayer(Player):
         self._playing: Song | None = None  # as of the last look
         self._tag = ""  # of the song playing now, if it's ours
         self._looks = 0
+        self._position = 0.0
+        self._left = 999.0  # seconds of the current song
 
     async def find(self, song: Song) -> list[Song]:
         result = await self._account.request(
@@ -309,7 +313,18 @@ class SpotifyPlayer(Player):
         )
 
     # Spotify can add to its queue but not take anything out of it, nor say
-    # which entries are ours. So we keep count, and skip what was removed.
+    # which entries are ours. So it gets one song at a time, at the last moment.
+    # If that one is removed after all, it's skipped when it comes up.
+
+    @property
+    def ending(self) -> bool:
+        return self._left <= ADD_BEFORE_END
+
+    @property
+    def look_seconds(self) -> float:
+        if self._entries:
+            return self.poll_seconds
+        return min(8.0, max(1.0, self._left - ADD_BEFORE_END))
 
     async def enqueue(self, song: Song, tag: str, idle: bool) -> None:
         state = await self.state()
@@ -318,8 +333,13 @@ class SpotifyPlayer(Player):
                 raise PlayerError("Press play in Spotify to add the queue to it")
             await self.play(song, 0.0)
             self._wanted, self._playing, self._tag = None, song, tag
+            self._position, self._left = 0.0, song.duration or 999.0
             return
         await self._notice(state)
+        for entry in self._entries:
+            if not entry.wanted and entry.song.id == song.id:  # removed, but wanted again
+                entry.tag, entry.wanted = tag, True
+                return
         await self._account.request("POST", "/me/player/queue", {"uri": f"spotify:track:{song.id}"})
         self._entries.append(_Entry(tag, song))
 
@@ -335,6 +355,7 @@ class SpotifyPlayer(Player):
     async def queued(self) -> Queued | None:
         state = await self.state()
         if state is None:
+            self._left = 0.0  # nothing to wait for
             return None
         await self._notice(state)
         self._looks += 1
@@ -349,19 +370,25 @@ class SpotifyPlayer(Player):
     async def _notice(self, state: PlayerState) -> None:
         """Work out whether a new song is one of ours."""
         song = Song(state.title, state.artist, state.duration, state.id)
-        if state.ad or (self._playing and self._same(self._playing, song)):
+        if state.ad:
+            self._left = 999.0
             return
-        first, self._playing, self._tag = self._playing is None, song, ""
-        if first:
-            return  # it was playing before we queued anything
-        for number, entry in enumerate(self._entries):
-            if self._same(entry.song, song):
-                del self._entries[: number + 1]  # it plays them in order
-                if entry.wanted:
-                    self._tag = entry.tag
-                else:
-                    await self._account.request("POST", "/me/player/next")
-                return
+        restarted = state.position < min(15.0, self._position - 10)
+        self._position = state.position
+        self._left = state.duration - state.position if state.duration else 999.0
+        if self._playing is None:  # it was playing before we queued anything
+            self._playing = song
+            return
+        number = next((n for n, e in enumerate(self._entries) if self._same(e.song, song)), None)
+        if self._same(self._playing, song) and not (restarted and number is not None):
+            return  # the same song twice in a row only counts if it began again
+        if number is not None and not self._entries[number].wanted:
+            await self._account.request("POST", "/me/player/next")  # retried if this fails
+        self._playing, self._tag = song, ""
+        if number is not None:
+            if self._entries[number].wanted:
+                self._tag = self._entries[number].tag
+            del self._entries[: number + 1]  # it plays them in order
 
     async def _drop_missing(self) -> None:
         """Forget songs that were taken out of the queue in Spotify itself."""

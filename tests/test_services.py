@@ -182,8 +182,9 @@ def test_spotify_queue(tmp_path):
     asyncio.run(scenario())
 
 
-def test_song_removed_from_spotify_is_skipped_even_if_it_was_the_last(tmp_path):
-    current = {"item": {**TRACK, "id": "mine", "name": "Mine"}, "is_playing": True}
+def test_songs_are_held_back_from_spotify_until_needed(tmp_path):
+    mine = {**TRACK, "id": "mine", "name": "Mine"}
+    current = {"item": mine, "progress_ms": 5000, "is_playing": True}
     answers = {
         "/me/player": (200, current, {}),
         "/me/player/queue": (200, {"queue": [TRACK]}, {}),
@@ -192,15 +193,39 @@ def test_song_removed_from_spotify_is_skipped_even_if_it_was_the_last(tmp_path):
     }
     account = FakeAccount(tmp_path, answers)
     player, queue = SpotifyPlayer(account), PartyQueue()
-    leader, item = LeaderQueue(queue), QueueItem.new(Song("T", "A", 200), "Ann")
-    queue.add(item)
-    asyncio.run(leader.step(player))
-    queue.remove(item.id)
-    asyncio.run(leader.step(player))
+    leader = LeaderQueue(queue)
+
+    def step(**how):
+        asyncio.run(leader.step(player, **how))
+        return [path.split("?")[0][11:] for method, path, _ in account.sent if method == "POST"]
+
+    def add():
+        item = QueueItem.new(Song("T", "A", 200), "Ann")
+        queue.add(item)
+        return item
+
+    for _ in range(3):  # added and removed: Spotify never hears of it
+        item = add()
+        assert step() == [] and leader.holding
+        queue.remove(item.id)
+        assert step() == [] and not leader.busy
+
+    item = add()
+    assert step(now=True) == ["queue"] and not leader.holding  # someone pressed skip
+    queue.remove(item.id)  # too late to take it back, so it's skipped
+    step()
     assert not queue.busy and leader.busy
-    current["item"] = TRACK
-    asyncio.run(leader.step(player))
-    assert account.sent[-1][:2] == ("POST", "/me/player/next") and not leader.busy
+    current.update(item=TRACK, progress_ms=0)
+    assert step() == ["queue", "next"] and not leader.busy
+
+    current.update(item=mine, progress_ms=100000)
+    add()
+    assert step() == ["queue", "next"]
+    current.update(progress_ms=185000)
+    assert step() == ["queue", "next", "queue"]
+    current.update(item=TRACK, progress_ms=0)
+    step()
+    assert queue.current and queue.items == []
 
 
 def test_spotify_queue_with_nothing_playing(tmp_path):
