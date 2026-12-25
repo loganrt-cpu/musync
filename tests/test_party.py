@@ -529,9 +529,12 @@ def test_everyone_can_add_and_remove():
 
 
 def test_full_queue_fits_in_a_message():
+    from musync.party.session import _pack_queue
+
     sealer = Sealer(new_code())
-    song = {"title": "夜" * 200, "artist": "夜" * 200, "duration": 200, "cover": "x" * MAX_COVER}
-    items = [{"id": "a" * 12, "song": song, "by": "夜" * 24}] * MAX_ITEMS
+    song = Song("夜" * 200, "夜" * 200, 200, cover="x" * MAX_COVER)
+    items = _pack_queue([QueueItem("a" * 12, song, "夜" * 24)] * MAX_ITEMS)
+    assert "cover" in items[20]["song"] and "cover" not in items[-1]["song"]
     assert sealer.open(sealer.seal({"items": items}))
 
 

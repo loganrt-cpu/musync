@@ -144,10 +144,10 @@ class MediaController(QObject):
             return next(playing, sessions[0] if sessions else None)
         return current
 
-    # Only the three music services are our business
+    # Only the music services are our business
 
     async def _sessions(self) -> list:
-        """The players that are on YouTube Music, Spotify or SoundCloud."""
+        """The players that are on one of the music services."""
         sessions, ignored = [], set()
         for session in self._manager.get_sessions():
             app = session.source_app_user_model_id
@@ -273,7 +273,7 @@ class MediaController(QObject):
             await self._update_art(key, props.thumbnail)
         return Track(
             title=props.title,
-            artist=props.artist,
+            artist=sources.artist_only(app, props.artist),
             app=app,
             playing=playing,
             position=position,

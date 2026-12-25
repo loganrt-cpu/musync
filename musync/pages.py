@@ -335,7 +335,7 @@ class HomePage(Page):
             self._party_pill.setText("OFFLINE")
             set_property(self._party_pill, "kind", "")
             self._party_text.setText(
-                "Listen in sync with friends on Spotify, YouTube Music and SoundCloud, "
+                "Listen in sync with friends on Spotify, YouTube Music, SoundCloud and Apple Music, "
                 "from one shared queue."
             )
             self._party_button.setText("Start or join a party")
@@ -896,7 +896,7 @@ class ConnectionsPage(Page):
 
     def _build_browser(self) -> Card:
         card, box, self._browser_pill = self._service_card(
-            "YouTube Music and SoundCloud", "Through a small extension for Chrome, Edge or Brave."
+            "YouTube Music, SoundCloud and Apple Music", "Through a small extension for Chrome, Edge or Brave."
         )
         self._browser_note = QLabel(objectName="muted", wordWrap=True)
         box.addWidget(self._browser_note)
@@ -965,7 +965,7 @@ class ConnectionsPage(Page):
             self._browser_pill, "kind", "good" if ready else "warn" if view.extension else ""
         )
         self._browser_note.setText(
-            f"Open now: {ready}." if ready else "Open YouTube Music or SoundCloud in a tab."
+            f"Open now: {ready}." if ready else "Open YouTube Music, SoundCloud or Apple Music in a tab."
         )
         self._browser_note.setVisible(view.extension)
         self._browser_setup.setVisible(not view.extension)

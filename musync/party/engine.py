@@ -12,6 +12,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 
 from .. import __version__
 from ..config import Config
+from ..sources import is_apple_app
 from .browser import SITES, BrowserBridge, BrowserPlayer
 from .follower import Follower, Player, PlayerError, PlayerState, Status, Target
 from .matching import Song, score
@@ -157,7 +158,7 @@ class PartyEngine(QObject):
         self._post(self._with_session, "remove", item_id)
 
     def music_tabs(self):
-        """A future with what open YouTube Music and SoundCloud tabs are playing."""
+        """A future with what open music tabs are playing."""
         return asyncio.run_coroutine_threadsafe(self._read_tabs(), self._loop)
 
     def _post(self, callback, *args) -> None:
@@ -451,7 +452,7 @@ class PartyEngine(QObject):
         if self._service in ready:
             return self._service
         if not ready:
-            raise PlayerError("Open YouTube Music or SoundCloud, or connect Spotify")
+            raise PlayerError("Open a music site in your browser, or connect Spotify")
         track = self._local
         if track and "spotify" in track.app.lower() and "spotify" in ready:
             return "spotify"
@@ -464,6 +465,8 @@ class PartyEngine(QObject):
             return ""
         if "spotify" in track.app.lower():
             return "spotify"
+        if is_apple_app(track.app):
+            raise PlayerError("Play Apple Music in your browser to use the queue")
         return self._host_site if self._host_site in sites else (sites or [""])[0]
 
     async def _follow(self, target: Target) -> tuple[Status, float]:

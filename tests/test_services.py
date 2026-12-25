@@ -12,7 +12,7 @@ from websockets.exceptions import InvalidStatus
 from musync.party.browser import EXTENSION_ORIGIN, BrowserBridge, BrowserPlayer
 from musync.party.engine import PositionGuess
 from musync.party.follower import PlayerError, Queued
-from musync.party.matching import Song
+from musync.party.matching import Song, cover_address
 from musync.party.queue import LeaderQueue, PartyQueue, QueueItem
 from musync.party.spotify import SpotifyAccount, SpotifyPlayer
 
@@ -240,3 +240,28 @@ def test_spotify_queue_with_nothing_playing(tmp_path):
     asyncio.run(player.enqueue(Song("T", "A", 200, "t1"), "tag", True))
     answers["/me/player"] = (200, {"item": TRACK, "progress_ms": 0, "is_playing": True}, {})
     assert asyncio.run(player.queued()) == Queued("tag", ())
+
+
+def test_apple_music_app_can_share_but_not_queue():
+    from types import SimpleNamespace
+
+    from musync.config import Config
+    from musync.media import Track
+    from musync.party.engine import PartyEngine
+
+    engine = PartyEngine(Config())
+    engine._bridge = SimpleNamespace(sites=["ytmusic", "applemusic"], connected=True)
+    engine._spotify = SimpleNamespace(connected=False)
+    engine._session = SimpleNamespace(host=True)
+    engine.set_local_track(Track("T", "A", "AppleInc.AppleMusicWin_x!App", True, 5, 200, 0))
+    with pytest.raises(PlayerError, match="in your browser"):
+        engine._pick_service()  # not into a tab nobody listens to
+    engine.set_local_track(Track("T", "A", "Chrome", True, 5, 200, 0))
+    engine._host_site = "applemusic"
+    assert engine._pick_service() == "applemusic"
+
+
+def test_apple_music_covers():
+    art = "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/7f/7e/e5/7f7ee593-6ce6-254a-3325-789f95c3c5fb/653738346720.png/120x120bb.jpg"
+    assert cover_address(art) == art
+    assert not cover_address(art.replace("mzstatic.com", "mzstatic.com.evil.net"))

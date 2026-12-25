@@ -21,6 +21,7 @@ MEMBER_TIMEOUT = 17.0
 STATE_SECONDS = 2.0
 QUEUE_SECONDS = 6.0
 TICK_SECONDS = 0.25
+COVER_ROOM = 4500  # characters of cover addresses in one message
 ACTIONS = ("previous", "play_pause", "next")
 MESSAGES = {
     "here", "state", "ping", "pong", "command", "bye",
@@ -52,6 +53,18 @@ def _number(value) -> float:
 def _pack(song: Song) -> dict:
     packed = {"title": song.title, "artist": song.artist, "duration": song.duration}
     return {**packed, "cover": song.cover} if song.cover else packed
+
+
+def _pack_queue(items: list[QueueItem]) -> list[dict]:
+    """A full queue has to fit in one message, so the last songs may lose their cover."""
+    packed, room = [], COVER_ROOM
+    for item in items:
+        song = _pack(item.song)
+        room -= len(item.song.cover)
+        if room < 0:
+            song.pop("cover", None)
+        packed.append({"id": item.id, "song": song, "by": item.by})
+    return packed
 
 
 def _song(raw) -> Song | None:
@@ -224,7 +237,7 @@ class PartySession:
         self._queue_sent = (self.queue.revision, now)
         self._send(
             "queue",
-            items=[{"id": i.id, "song": _pack(i.song), "by": i.by} for i in self.queue.items],
+            items=_pack_queue(self.queue.items),
         )
         if self.items != self.queue.items:
             self.items = list(self.queue.items)

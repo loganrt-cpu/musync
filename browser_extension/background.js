@@ -1,11 +1,12 @@
-// Lets Musync control a YouTube Music or SoundCloud tab you already
-// have open. It only talks to the app on this PC, never opens tabs or windows,
+// Lets Musync control a YouTube Music, SoundCloud or Apple Music tab you
+// already have open. It only talks to the app on this PC, never opens tabs or windows,
 // and never reads cookies, tokens or any other site.
 
 const APP = "ws://127.0.0.1:47831";
 const SITES = {
   ytmusic: "https://music.youtube.com/*",
   soundcloud: "https://soundcloud.com/*",
+  applemusic: "https://music.apple.com/*",
 };
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -335,6 +336,125 @@ const soundcloud = {
   },
 };
 
+// The site is built on MusicKit, Apple's own player for web pages.
+const applemusic = {
+  search: async function (query) {
+    const music = window.MusicKit?.getInstance?.();
+    if (!music) return { error: "Apple Music is still loading" };
+    const path = `/v1/catalog/${music.storefrontId || "us"}/search`;
+    const answer = await music.api.music(path, { term: query, types: "songs", limit: 10 });
+    const songs = (answer.data?.results?.songs?.data || []).filter((s) => s.attributes?.playParams);
+    return {
+      songs: songs.map(({ id, attributes }) => ({
+        id,
+        title: attributes.name,
+        artist: attributes.artistName,
+        duration: (attributes.durationInMillis || 0) / 1000,
+        cover: attributes.artwork?.url
+          .replace("{w}", 120)
+          .replace("{h}", 120)
+          .replace("{c}", "bb")
+          .replace("{f}", "jpg"),
+      })),
+    };
+  },
+
+  play: async function (id, position) {
+    const music = window.MusicKit?.getInstance?.();
+    if (!music) return { error: "Apple Music is still loading" };
+    if (!music.isAuthorized) return { error: "Sign in to Apple Music in your browser" };
+    // It may wait for as long as the browser holds back the sound.
+    const soon = (work) => Promise.race([work, new Promise((done) => setTimeout(done, 6000))]);
+    try {
+      await soon(music.setQueue({ songs: [id], startTime: position, startPlaying: true }));
+    } catch (error) {
+      // Browsers refuse sound before the first click in a tab. The app notices.
+      if (error?.name !== "NotAllowedError") return { error: `Apple Music: ${error?.message}` };
+    }
+    const full = (music.nowPlayingItem?.attributes?.durationInMillis || 0) / 1000;
+    if (music.currentPlaybackDuration && full - music.currentPlaybackDuration > 12) {
+      music.stop();
+      return { error: "Apple Music only plays previews without a subscription" };
+    }
+    return {};
+  },
+
+  control: function (action, position) {
+    const music = window.MusicKit?.getInstance?.();
+    if (!music) return { error: "Apple Music is still loading" };
+    const ignore = () => {}; // whether it worked shows in the state
+    if (action === "pause") Promise.resolve(music.pause()).catch(ignore);
+    if (action === "resume") Promise.resolve(music.play()).catch(ignore);
+    if (action === "seek") Promise.resolve(music.seekToTime(position)).catch(ignore);
+    return {};
+  },
+
+  queue: async function (action, tag, id) {
+    const music = window.MusicKit?.getInstance?.();
+    if (!music?.queue) return { error: "Apple Music is still loading" };
+    const items = () => music.queue.items;
+    const place = () => music.queue.position;
+
+    if (action === "remove") {
+      const at = items().findIndex((item, i) => item.musync === tag && i > place());
+      if (at > 0) music.queue.splice(at, 1);
+    } else if (action === "add" && !items().some((item) => item.musync === tag)) {
+      const before = new Set(items());
+      let index = place() + 1;
+      while (items()[index]?.musync) index++;
+      const soon = (work) => Promise.race([work, new Promise((done) => setTimeout(done, 6000))]);
+      try {
+        if (before.size) await soon(music.playAt(index, { songs: [id] }));
+        else await soon(music.setQueue({ songs: [id], startPlaying: true }));
+      } catch (error) {
+        const reason = `${error?.errorCode} ${error?.name}`;
+        if (/NOT_FOUND|UNAVAILABLE|RESTRICTED|UNSUPPORTED/.test(reason)) return { unavailable: true };
+        if (error?.name !== "NotAllowedError") return { error: `Apple Music: ${error?.message}` };
+      }
+      const added = items().find((item) => !before.has(item));
+      if (!added) return { error: "Apple Music didn't add the song" };
+      added.musync = tag;
+      // Its queue had run out, so nothing would start the new song.
+      if (before.size && !music.nowPlayingItem) {
+        Promise.resolve(music.changeToMediaAtIndex(items().indexOf(added))).catch(() => {});
+      }
+    }
+
+    const now = items();
+    if (!now.length) return { loading: true };
+    const result = {
+      current: now[place()]?.musync || "",
+      upcoming: now.slice(place() + 1).flatMap((item) => item.musync || []),
+    };
+    if (action === "list") {
+      const others = now.flatMap((item) => (item.musync ? [] : item.id)).join();
+      result.replaced = window.__musyncOthers !== others;
+      window.__musyncOthers = others;
+    }
+    return result;
+  },
+
+  state: function () {
+    const music = window.MusicKit?.getInstance?.();
+    const item = music?.nowPlayingItem;
+    if (!item) return { state: null };
+    const states = window.MusicKit.PlaybackStates;
+    const busy = [states.playing, states.loading, states.seeking, states.waiting, states.stalled];
+    return {
+      state: {
+        id: item.id,
+        title: item.attributes?.name || "",
+        artist: item.attributes?.artistName || "",
+        duration: music.currentPlaybackDuration || 0,
+        position: music.currentPlaybackTime || 0,
+        playing: busy.includes(music.playbackState),
+        ad: false,
+        reported: navigator.mediaSession?.metadata?.title,
+      },
+    };
+  },
+};
+
 // ---- Runs in the extension -----------------------------------------------
 
 async function findTab(site) {
@@ -407,6 +527,13 @@ const commands = {
     control: (a) => inPage("soundcloud", soundcloud.control, a.action, a.position ?? 0),
     state: () => inPage("soundcloud", soundcloud.state),
     queue: (a) => inPage("soundcloud", soundcloud.queue, a.action, a.tag ?? "", a.id ?? ""),
+  },
+  applemusic: {
+    search: (a) => inPage("applemusic", applemusic.search, a.query),
+    play: (a) => inPage("applemusic", applemusic.play, a.id, a.position),
+    control: (a) => inPage("applemusic", applemusic.control, a.action, a.position ?? 0),
+    state: () => inPage("applemusic", applemusic.state),
+    queue: (a) => inPage("applemusic", applemusic.queue, a.action, a.tag ?? "", a.id ?? ""),
   },
 };
 

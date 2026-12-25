@@ -314,7 +314,7 @@ class Overlay(QWidget):
     def _paint_text(self, p: QPainter, left: float, right: float) -> None:
         track = self.track
         title = track.title if track else "Nothing playing"
-        artist = track.artist if track else "On YouTube Music, Spotify or SoundCloud"
+        artist = track.artist if track else "Start a song in your music app"
         width = right - left
 
         def line(

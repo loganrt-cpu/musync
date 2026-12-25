@@ -12,8 +12,8 @@ from urllib.parse import urlsplit
 ACCEPT_SCORE = 0.72
 # Where the services keep their covers. Party members send each other addresses,
 # and nobody should be able to make a friend's PC contact anything else.
-COVER_HOSTS = re.compile(r"i\.ytimg\.com|i\.scdn\.co|i\d\.sndcdn\.com")
-MAX_COVER = 90  # a full queue still has to fit in one message
+COVER_HOSTS = re.compile(r"i\.ytimg\.com|i\.scdn\.co|i\d\.sndcdn\.com|is\d-ssl\.mzstatic\.com")
+MAX_COVER = 170
 
 
 def cover_address(raw) -> str:

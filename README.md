@@ -7,7 +7,7 @@ game on Windows, and doesn't modify games.
 
 It was called RL Music Overlay up to version 2.1.
 
-It works with YouTube Music, Spotify and SoundCloud, and
+It works with YouTube Music, Spotify, SoundCloud and Apple Music, and
 [ignores everything else](#what-counts-as-music). No login or API key is needed.
 
 ## Install
@@ -89,13 +89,14 @@ alone.
 
 ### What counts as music
 
-Only YouTube Music, Spotify and SoundCloud. Anything else that plays, such as a
-YouTube video, a stream or another music app, isn't shown, isn't shared with a
+Only YouTube Music, Spotify, SoundCloud and Apple Music. Anything else that
+plays, such as a YouTube video, a stream or another music app, isn't shown, isn't shared with a
 party, and isn't touched by your buttons.
 
-Spotify means its Windows app, not its website. For a browser, Windows doesn't
+Spotify means its Windows app, not its website. Apple Music can be either. For a browser, Windows doesn't
 say which site is playing, so the [browser extension](#browser-extension) does.
-Without it, a song only counts once its tab has been in front while it played.
+Without it, a song only counts once its tab has been in front while it played,
+and Apple Music's website isn't recognized at all.
 
 A browser only reports one tab at a time, so while a video plays, music in
 another tab of the same browser can't be controlled.
@@ -136,7 +137,11 @@ listening on. A host without one can still share what they are playing.
 | ------------- | ------------------------------------------------------------------ |
 | YouTube Music | The browser extension (below) and a tab with YouTube Music open         |
 | SoundCloud    | The browser extension and a SoundCloud tab, signed in                   |
+| Apple Music   | A subscription, the browser extension and a music.apple.com tab, signed in |
 | Spotify       | Premium, a Client ID (below), and the Spotify app already open     |
+
+Apple doesn't let other programs pick songs in its Windows app. As a host there you
+can share what you play, but the queue needs the website.
 
 The app never opens a music app, tab or window. If something needs to be open,
 the Party page and the overlay say so. (Connecting Spotify opens its sign-in
@@ -157,11 +162,15 @@ and notices when the extension is there. By hand:
 1. Open the browser's extensions page (`chrome://extensions`).
 2. Turn on **Developer mode** and click **Load unpacked**.
 3. Pick the `browser_extension` folder, next to `Musync.exe` or in this repo.
-4. Open YouTube Music or SoundCloud and press play on anything once. Browsers
+4. Open YouTube Music, SoundCloud or Apple Music and press play on anything once. Browsers
    block sound from tabs you haven't clicked in yet.
 
-The extension can only touch those two sites, and only talks to this app on
+The extension can only touch those three sites, and only talks to this app on
 your own PC.
+
+Updates to Musync update the extension too, once the browser is fully closed and
+opened again. If the browser turns it off because it can use a new site, turn
+Musync Link back on at `chrome://extensions`.
 
 ### Spotify
 
@@ -192,7 +201,7 @@ Party messages (your chosen name, the queue, the current song and its position) 
 a public MQTT relay, `broker.hivemq.com`. They are end-to-end encrypted with a
 key made from the party code, so the relay can't read them, but it does see
 your IP address. Anyone with the code can join. Nothing is sent outside a
-party. Covers in the queue are downloaded from YouTube, Spotify or SoundCloud,
+party. Covers in the queue are downloaded from YouTube, Spotify, SoundCloud or Apple,
 whichever the song was found on, and from nowhere else. To use your own relay, set `party_broker` in `config.json` for everyone.
 
 ## Settings
@@ -284,7 +293,7 @@ Parties live in `musync/party/`:
 | `queue.py`     | The shared queue, kept in the host's own music app        |
 | `steady.py`    | Steadies the host's song between two tracks              |
 | `follower.py`  | Makes a player follow the host and corrects drift        |
-| `browser.py`   | YouTube Music and SoundCloud, through `browser_extension/` |
+| `browser.py`   | The music websites, through `browser_extension/`         |
 | `spotify.py`   | Spotify's official Web API                               |
 | `transport.py` | MQTT relay connection                                    |
 | `engine.py`    | Background thread that connects all of this to the UI    |

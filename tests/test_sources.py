@@ -1,4 +1,4 @@
-"""Only YouTube Music, Spotify and SoundCloud count; everything else is left alone."""
+"""Only the supported music services count; everything else is left alone."""
 
 import asyncio
 from concurrent.futures import Future
@@ -9,17 +9,18 @@ import pytest
 from musync import media as media_module
 from musync.media import MediaController, PlaybackStatus
 from musync.party.follower import PlayerState
-from musync.sources import is_browser, is_service_app, on_music_page
+from musync.sources import artist_only, is_browser, is_service_app, on_music_page
 
 
 def test_apps():
     for app in (
         "Spotify.exe", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "app.ytmd",
         "com.github.th-ch.youtube-music", "music.youtube.com-5929F3A1_pd8mbgmqs65xy!App",
+        "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", "music.apple.com-4C1A_x!App",
     ):  # fmt: skip
         assert is_service_app(app)
     for app in (
-        "Chrome", "MSEdge", "308046B0AF4A39CB", "vlc.exe", "AppleInc.AppleMusicWin_x!App", "Discord",
+        "Chrome", "MSEdge", "308046B0AF4A39CB", "vlc.exe", "AppleInc.iTunes_x!iTunes", "Discord",
         "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "www.youtube.com-54E21B02_x!App",
     ):  # fmt: skip
         assert not is_service_app(app)
@@ -38,6 +39,7 @@ def test_apps():
         ("Rick", "Song on SoundCloud - YouTube", False),
         ("music.youtube.com", "", True),
         ("soundcloud.com", "", True),
+        ("music.apple.com", "", True),
         ("www.youtube.com", "", False),
         ("open.spotify.com", "", False),
     ],
@@ -101,7 +103,7 @@ def tab(title, playing=True, reported="", ad=False):
     return PlayerState("id", 200, 5, playing, 0, ad, title, "Someone", reported)
 
 
-@pytest.mark.parametrize("app", ["vlc.exe", "AppleInc.AppleMusicWin", "Chrome", "firefox"])
+@pytest.mark.parametrize("app", ["vlc.exe", "AppleInc.iTunes", "Chrome", "firefox"])
 def test_everything_else_is_left_alone(world, app):
     async def scenario():
         other = Session(app, "Something")
@@ -176,3 +178,9 @@ def test_browser_songs_are_checked_by_page_title(world):
         assert await world.title() == "One"
 
     asyncio.run(scenario())
+
+
+def test_apple_music_app_names_the_album_too():
+    app = "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App"
+    assert artist_only(app, "Daft Punk — Discovery") == artist_only(app, "Daft Punk") == "Daft Punk"
+    assert artist_only("Spotify.exe", "A — B") == "A — B"

@@ -18,7 +18,7 @@ PORT = 47831
 # Follows from the "key" in browser_extension/manifest.json. Browsers don't let
 # web pages fake their origin, so no website can talk to the bridge.
 EXTENSION_ORIGIN = "chrome-extension://okadfedbbbkbcmiocdegbgamjlmbemhn"
-SITES = {"ytmusic": "YouTube Music", "soundcloud": "SoundCloud"}
+SITES = {"ytmusic": "YouTube Music", "soundcloud": "SoundCloud", "applemusic": "Apple Music"}
 
 
 class BrowserBridge:

@@ -47,8 +47,8 @@ class SetupDialog(QDialog):
         top.addWidget(self._pill, 0, Qt.AlignmentFlag.AlignVCenter)
         outer.addLayout(top)
         self._intro = QLabel(
-            "A small extension lets Musync recognize YouTube Music and SoundCloud in your browser, "
-            "and play a party's songs there. "
+            "A small extension lets Musync recognize YouTube Music, SoundCloud and Apple Music "
+            "in your browser, and play a party's songs there. "
             "Browsers only let you add it yourself, but Musync gets everything ready.",
             objectName="muted",
             wordWrap=True,
@@ -152,7 +152,7 @@ class SetupDialog(QDialog):
         self._linked = True
         self._title.setText("Your browser is linked")
         self._intro.setText(
-            "Open YouTube Music or SoundCloud in a tab and press play once. "
+            "Open YouTube Music, SoundCloud or Apple Music in a tab and press play once. "
             "Then you're ready for parties."
         )
         self._pill.setText("LINKED")

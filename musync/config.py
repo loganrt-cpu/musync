@@ -39,6 +39,7 @@ PARTY_SERVICES = {
     "spotify": "Spotify",
     "ytmusic": "YouTube Music",
     "soundcloud": "SoundCloud",
+    "applemusic": "Apple Music",
 }
 
 
