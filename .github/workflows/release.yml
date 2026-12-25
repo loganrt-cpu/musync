@@ -56,5 +56,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) { "v$version is already published"; exit 0 }
           # Version 2.1 and older look for the installer under the app's old name.
           Copy-Item dist/Musync-Setup.exe dist/RL-Music-Overlay-Setup.exe
-          gh release create "v$version" dist/Musync-Setup.exe dist/RL-Music-Overlay-Setup.exe --target $env:GITHUB_SHA --title "Musync $version" --generate-notes
+          gh release create "v$version" dist/Musync-Setup.exe dist/RL-Music-Overlay-Setup.exe --target $env:GITHUB_SHA --title "Musync $version" --generate-notes --notes-file build/release_notes.md
           exit $LASTEXITCODE

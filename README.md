@@ -24,8 +24,7 @@ buttons still work, but Windows may not draw the overlay over the game.
 The app looks for a new version when it opens and installs it within a minute
 or so, unless you're in a game or a party. One that comes out while it's open
 installs at the next start, or when you click **Restart to update**. Turn this off on the Controls
-page. The app asks GitHub for new versions, so GitHub sees your IP address.
-Settings are kept in `%APPDATA%\Musync`.
+page. Settings are kept in `%APPDATA%\Musync`.
 
 ## Run from source
 
@@ -195,14 +194,12 @@ own. The sign-in is stored encrypted in `spotify_token.bin`.
 - YouTube Music and SoundCloud have no official way to do this, so the
   extension works the page itself. A site redesign can break it.
 
-### Privacy
+### Relay
 
-Party messages (your chosen name, the queue, the current song and its position) pass through
-a public MQTT relay, `broker.hivemq.com`. They are end-to-end encrypted with a
-key made from the party code, so the relay can't read them, but it does see
-your IP address. Anyone with the code can join. Nothing is sent outside a
-party. Covers in the queue are downloaded from YouTube, Spotify, SoundCloud or Apple,
-whichever the song was found on, and from nowhere else. To use your own relay, set `party_broker` in `config.json` for everyone.
+Party messages are end-to-end encrypted with a key made from the party code, and
+pass through a public MQTT relay, `broker.hivemq.com`. To use your own, set
+`party_broker` in `config.json` for everyone. The
+[privacy policy](PRIVACY.md) says what the relay and the others in a party can see.
 
 ## Settings
 
@@ -246,6 +243,18 @@ anti-cheat treats a third-party program.
   bind turns green, the controller works; check that music is playing and that
   the game window is focused.
 
+## License
+
+Copyright (C) 2026 loganrt-cpu
+
+Musync is free software. You can use, share and change it under the
+[GNU General Public License, version 3](LICENSE.txt). If you share it, changed or
+not, it has to stay under that license and come with its source code. It comes
+with no warranty.
+
+It's built with [libraries that have their own licenses](licenses/README.md).
+What it does with your information is in the [privacy policy](PRIVACY.md).
+
 ## Development
 
 To release a new version, raise `__version__` in `musync/__init__.py`
@@ -253,6 +262,10 @@ and push to `main`. GitHub Actions tests it, builds the installer, tries
 installing, updating and removing it, and publishes it. Installed copies pick
 it up within about six hours. `packaging/build.ps1` builds it on your own PC,
 if Inno Setup 6 is installed.
+
+After adding a library, add it to `packaging/collect_licenses.py` and run that. The
+build stops if the app has something in it without a license text. If the app
+starts sending or saving something new, `PRIVACY.md` has to say so.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install pytest
@@ -272,6 +285,7 @@ if Inno Setup 6 is installed.
 | `covers.py`          | Downloads small covers for the queue         |
 | `browsers.py`        | Finds and opens browsers for the setup       |
 | `setup_dialog.py`    | Walks through adding the browser extension   |
+| `about.py`           | Shows the licenses and the privacy policy    |
 | `placement.py`       | Overlay positions and snapping               |
 | `theme.py`           | Look shared by the overlay and the app        |
 | `typing_guard.py`    | Notices typing, so keyboard binds stay quiet |

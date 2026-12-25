@@ -16,6 +16,7 @@ if ($env:GITHUB_REPOSITORY) { [IO.File]::WriteAllText("$root\build\update_source
 Invoke-Step 'Packages' $python '-m pip install --quiet --disable-pip-version-check -r requirements.txt pyinstaller==6.22.3'
 Invoke-Step 'Icon' $python 'packaging\make_icon.py build\app.ico'
 Invoke-Step 'App' $python '-m PyInstaller --noconfirm --clean --log-level WARN --distpath build\dist --workpath build\work packaging\app.spec'
+Invoke-Step 'Licenses' $python 'packaging\add_licenses.py build\dist\Musync'
 
 # The extension sits next to the program, where a browser can load it from.
 $app = "$root\build\dist\Musync"

@@ -18,6 +18,7 @@ version_info = VSVersionInfo(
         StringFileInfo([StringTable("040904B0", [
             StringStruct("FileDescription", NAME),
             StringStruct("ProductName", NAME),
+            StringStruct("LegalCopyright", "Copyright (C) 2026 loganrt-cpu. GNU GPL, version 3."),
             StringStruct("FileVersion", VERSION),
             StringStruct("ProductVersion", VERSION),
             StringStruct("OriginalFilename", f"{NAME}.exe"),

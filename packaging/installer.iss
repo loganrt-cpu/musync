@@ -24,12 +24,18 @@ MinVersion=10.0.17763
 OutputDir=..\dist
 OutputBaseFilename=Musync-Setup
 SetupIconFile=..\build\app.ico
+; The privacy policy has to be seen before installing. Updates are silent.
+InfoBeforeFile=..\build\before_install.txt
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=no
+
+[Messages]
+WizardInfoBefore=Privacy and license
+InfoBeforeLabel=What Musync does with your information, and the license it comes under.
 
 [Tasks]
 Name: desktop; Description: "Create a desktop shortcut"
@@ -38,6 +44,7 @@ Name: startup; Description: "Start with Windows, in the background"; Flags: unch
 [InstallDelete]
 ; Files of an older version must not linger. Settings are kept elsewhere.
 Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\licenses"
 Type: files; Name: "{app}\{#OldName}.exe"
 Type: files; Name: "{autoprograms}\{#OldName}.lnk"
 Type: files; Name: "{autodesktop}\{#OldName}.lnk"

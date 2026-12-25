@@ -343,11 +343,26 @@ QPushButton#quiet {{ background: transparent; border-color: transparent; padding
 QPushButton#quiet:hover {{ background: rgba(255, 255, 255, 26); }}
 QPushButton#quiet:focus {{ border-color: {a}; }}
 QPushButton#danger:hover {{ background: rgba(255, 95, 95, 70); }}
+QPushButton#tab {{ background: transparent; border-color: transparent; }}
+QPushButton#tab:hover {{ background: rgba(255, 255, 255, 14); }}
+QPushButton#tab:checked {{ background: rgba({tint}, 50); }}
+QPushButton#tab:focus {{ border-color: {a}; }}
+QPushButton#link {{
+    background: transparent; border: none; padding: 2px 0; font-size: 12px; font-weight: 400;
+    color: rgba(255, 255, 255, 145);
+}}
+QPushButton#link:hover, QPushButton#link:focus {{ color: #ffffff; text-decoration: underline; }}
 
 QComboBox, QLineEdit {{
     background: #0c0e14; border: 1px solid rgba(255, 255, 255, 26); border-radius: 8px;
     padding: 8px 11px; selection-background-color: {a}; selection-color: {ink_on(accent)};
 }}
+QTextBrowser {{
+    background: #0c0e14; border: 1px solid rgba(255, 255, 255, 26); border-radius: 10px;
+    padding: 10px 6px 10px 14px; font-size: 10pt;  /* in points, or paragraphs get no space */
+    selection-background-color: {a}; selection-color: {ink_on(accent)};
+}}
+QTextBrowser[kind="code"] {{ font-family: "Cascadia Mono", "Consolas"; font-size: 12px; }}
 QComboBox:hover, QLineEdit:hover {{ border-color: rgba(255, 255, 255, 55); }}
 QComboBox:focus, QLineEdit:focus {{ border-color: {a}; }}
 QComboBox::drop-down {{ border: none; width: 28px; }}

@@ -6,9 +6,11 @@ Shows nothing on screen, changes no settings and doesn't touch the music.
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 import traceback
 from pathlib import Path
+from urllib.parse import unquote
 
 
 def _media() -> str:
@@ -93,10 +95,23 @@ def _covers() -> str:
     return QSslSocket.activeBackend()
 
 
+def _licenses() -> str:
+    from .about import LIBRARIES, TABS
+    from .paths import APP_DIR
+
+    texts = {name: (APP_DIR / name).read_text(encoding="utf-8") for name in TABS.values()}
+    libraries = re.findall(r"\]\(([^:)]+)\)", texts[LIBRARIES])
+    for name in libraries:
+        assert (APP_DIR / "licenses" / unquote(name)).stat().st_size, name
+    assert "## Versions" in texts[LIBRARIES], "the build adds these"
+    return f"for {len(libraries)} libraries, and the app's own"
+
+
 def _window() -> str:
     from PyQt6.QtGui import QImageReader
 
     from . import icons
+    from .about import AboutDialog
     from .config import Config
     from .main_window import PAGES, MainWindow
     from .setup_dialog import SetupDialog
@@ -106,6 +121,7 @@ def _window() -> str:
         window.open(page)
         assert not window.grab().isNull()
     assert not SetupDialog(window).grab().isNull()
+    assert not AboutDialog(window).grab().isNull()
     image = icons.pixmap("home", "#ff0000").toImage()
     drawn = (image.pixelColor(x, y).alpha() for x in range(image.width()) for y in range(image.height()))
     assert any(drawn), "icons are blank"
@@ -116,7 +132,9 @@ def _window() -> str:
 
 def run(output: str) -> int:
     lines, failed = [], 0
-    for check in (_media, _controller, _party, _browser_link, _secrets, _typing, _covers, _window):
+    for check in (
+        _media, _controller, _party, _browser_link, _secrets, _typing, _covers, _licenses, _window,
+    ):  # fmt: skip
         name = check.__name__.strip("_")
         try:
             lines.append(f"ok    {name}: {check()}")

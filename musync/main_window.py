@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import __version__, icons, theme, win32
+from .about import AboutDialog
 from .config import Config
 from .media import Track
 from .pages import ConnectionsPage, ControlsPage, HomePage, OverlayPage
@@ -171,9 +172,14 @@ class MainWindow(QWidget):
         status.addWidget(self._dot)
         status.addWidget(self._status, 1)
         box.addLayout(status)
-        version = QLabel(f"Version {__version__}", objectName="small")
-        version.setContentsMargins(24, 0, 0, 0)
-        box.addWidget(version)
+        about = QPushButton(f"Version {__version__}  ·  About", objectName="link")
+        about.setCursor(Qt.CursorShape.PointingHandCursor)
+        about.clicked.connect(lambda: AboutDialog(self).open())
+        line = QHBoxLayout()
+        line.setContentsMargins(24, 0, 0, 0)
+        line.addWidget(about)
+        line.addStretch(1)
+        box.addLayout(line)
         return side
 
     # Look
