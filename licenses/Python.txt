@@ -4,7 +4,7 @@ Copyright (c) Python Software Foundation
 
 License: Python Software Foundation License, version 2
 Website: https://www.python.org/
-Files:   python3*.dll, base_library.zip, libcrypto-*.dll, libssl-*.dll, libffi-*.dll, typing_extensions, VCRUNTIME140*.dll, ucrtbase.dll, api-ms-win-*.dll
+Files:   python3*.dll, base_library.zip, libcrypto-3.dll, libssl-3.dll, libffi-*.dll, typing_extensions, VCRUNTIME140*.dll, ucrtbase.dll, api-ms-win-*.dll
 
 ==============================================================================
 

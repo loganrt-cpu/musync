@@ -4,8 +4,10 @@ import hashlib
 import os
 import re
 import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import packages_distributions
 from pathlib import Path
+from threading import Thread
 
 import pytest
 
@@ -22,7 +24,7 @@ from musync.party.matching import COVER_HOSTS  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "packaging"))
 
-from add_licenses import PACKAGES, covered, plain, uncovered  # noqa: E402
+from add_licenses import PACKAGES, covered, dead, plain, uncovered  # noqa: E402
 
 POLICY = (ROOT / "PRIVACY.md").read_text(encoding="utf-8")
 
@@ -52,7 +54,27 @@ def test_every_library_we_use_has_a_license():
 def test_a_library_without_a_license_is_noticed():
     fine = {"json", "_ssl.pyd", "musync", "PyQt6/Qt6/plugins/tls/qschannelbackend.dll", "SDL2.dll"}
     new = {"requests", "libnew-1.dll", "_new.cp314-win_amd64.pyd", "numpy/core.pyd"}
-    assert uncovered(fine | new, covered()) == sorted(new)
+    # app.spec leaves these out, so their licenses aren't here either.
+    left_out = {"SDL2_mixer.dll", "pygame/freetype.dll", "libcrypto-3-x64.dll"}
+    assert uncovered(fine | new | left_out, covered()) == sorted(new | left_out)
+
+
+def test_a_dead_link_is_noticed():
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(int(self.path[1:]))
+            self.end_headers()
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as site:
+        Thread(target=site.serve_forever, daemon=True).start()
+        address = f"http://127.0.0.1:{site.server_port}"
+        links = [f"{address}/{status}" for status in (200, 404, 403, 503)]
+        assert dead(links) == [f"{address}/404"]
+        site.shutdown()
+    assert dead(links) == []  # nobody answers now, which doesn't say they're wrong
 
 
 def test_the_list_of_libraries_matches_the_texts():

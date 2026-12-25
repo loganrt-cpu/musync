@@ -10,6 +10,7 @@ that no text here covers.
 
 from __future__ import annotations
 
+import gzip
 import json
 import posixpath
 import re
@@ -17,10 +18,11 @@ import sys
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
+from http.client import HTTPException
 from importlib.metadata import distribution, version
 from pathlib import Path
 
-from add_licenses import sdl_versions
+from add_licenses import sdl_version
 
 OUT = Path(__file__).resolve().parent.parent / "licenses"
 RULE = "=" * 78
@@ -33,10 +35,14 @@ libraries: list[tuple[str, str, str, str]] = []
 
 @cache
 def web(address: str) -> str:
+    # Compressed, as Qt's list of files is 9 MB
+    request = urllib.request.Request(address, headers={"Accept-Encoding": "gzip"})
     try:
-        with urllib.request.urlopen(address, timeout=20) as response:
+        with urllib.request.urlopen(request, timeout=20) as response:
             raw = response.read()
-    except OSError as error:
+            if response.headers["Content-Encoding"] == "gzip":
+                raw = gzip.decompress(raw)
+    except (OSError, HTTPException) as error:
         raise SystemExit(f"{address}: {error}") from None
     try:
         return raw.decode("utf-8-sig")
@@ -123,52 +129,20 @@ def qt_parts(qt: str) -> list[tuple[str, str]]:
     ]
 
 
-def pygame_parts(pygame: str) -> list[tuple[str, str]]:
-    def theirs(name: str) -> str:
-        return github("pygame-community/pygame-ce", pygame, f"docs/licenses/LICENSE.{name}.txt")
-
-    def sdl(name: str, path: str) -> str:
-        return github(f"libsdl-org/{name}", f"release-{sdl_versions()[name]}", path)
-
-    extra = "VisualC/external/{}/x64/LICENSE.{}.txt"
+def sdl_parts() -> list[tuple[str, str]]:
+    """SDL, and other people's code in it. app.spec leaves out what else pygame brings."""
     places = {
-        "SDL": sdl("SDL", "LICENSE.txt"),
-        "HIDAPI, in SDL": sdl("SDL", "src/hidapi/LICENSE-bsd.txt"),
-        "yuv2rgb, in SDL": sdl("SDL", "src/video/yuv2rgb/LICENSE"),
-        "FreeBSD's math library, in SDL": sdl("SDL", "src/libm/k_cos.c"),
-        "SDL_image": sdl("SDL_image", "LICENSE.txt"),
-        "NanoSVG, in SDL_image": sdl("SDL_image", "src/nanosvg.h"),
-        "QOI, in SDL_image": sdl("SDL_image", "src/qoi.h"),
-        "SDL_mixer": sdl("SDL_mixer", "LICENSE.txt"),
-        "dr_libs, in SDL_mixer": sdl("SDL_mixer", "src/codecs/dr_libs/LICENSE"),
-        "minimp3, in SDL_mixer": sdl("SDL_mixer", "src/codecs/minimp3/LICENSE"),
-        "TiMidity, in SDL_mixer": sdl("SDL_mixer", "src/codecs/timidity/COPYING"),
-        "SDL_ttf": sdl("SDL_ttf", "LICENSE.txt"),
-        "HarfBuzz, in SDL_ttf": sdl("SDL_ttf", extra.format("lib", "harfbuzz")),
-        "FreeType": theirs("freetype"),
-        "libjpeg": theirs("jpeg"),
-        "libogg": theirs("ogg-vorbis"),
-        "libpng": theirs("png"),
-        "libtiff": theirs("tiff"),
-        "libwebp": theirs("webp"),
-        "libxmp": sdl("SDL_mixer", extra.format("optional", "xmp")),
-        "Opus": theirs("opus"),
-        "opusfile": theirs("opusfile"),
-        "PortMidi": theirs("portmidi"),
-        "WavPack": sdl("SDL_mixer", extra.format("optional", "wavpack")),
-        "zlib": theirs("zlib"),
+        "SDL": "LICENSE.txt",
+        "HIDAPI, in SDL": "src/hidapi/LICENSE-bsd.txt",
+        "yuv2rgb, in SDL": "src/video/yuv2rgb/LICENSE",
+        "FreeBSD's math library, in SDL": "src/libm/k_cos.c",
     }
-    texts = dict(zip(places, fetch(list(places.values()))))
-    for name in texts:
-        if places[name].endswith((".h", ".c")):  # the license is in the first comments
-            comments = re.findall(r"/\*(.*?)\*/", texts[name], re.S)
-            text = next(c for c in comments if "opyright" in c).split("\n-- About")[0]
-            texts[name] = re.sub(r"^ \* ?", "", text, flags=re.M)
-    texts["FreeSansBold font"] = (
-        "Copyright 2002 Free Software Foundation.\n"
-        "GNU General Public License (see LICENSE.txt). https://www.gnu.org/software/freefont/"
-    )
-    return list(texts.items())
+    release = f"release-{sdl_version()}"
+    texts = fetch([github("libsdl-org/SDL", release, path) for path in places.values()])
+    comments = re.findall(r"/\*(.*?)\*/", texts[-1], re.S)  # this one's is in its code
+    text = next(c for c in comments if "opyright" in c)
+    texts[-1] = re.sub(r"^ \* ?", "", text, flags=re.M)
+    return list(zip(places, texts))
 
 
 def rust_parts() -> str:
@@ -223,11 +197,9 @@ def main() -> None:
         "Pete Shinners and other contributors; SDL (c) Sam Lantinga",
         "GNU Lesser General Public License, version 2.1; SDL: zlib License",
         "https://pyga.me/",
-        "pygame, pygame/**, SDL2*.dll, freetype.dll, libjpeg-*.dll, libogg-*.dll, libopus-*.dll, "
-        "libopusfile-*.dll, libpng*.dll, libtiff-*.dll, libwavpack-*.dll, libwebp-*.dll, "
-        "libwebpdemux-*.dll, libxmp.dll, portmidi.dll",
+        "pygame, pygame/*.pyd, pygame/_sdl2/*.pyd, pygame/SDL2.dll, SDL2.dll",
         web(github("pygame-community/pygame-ce", pygame, "docs/LGPL.txt")),
-        *pygame_parts(pygame),
+        *sdl_parts(),
     )
     write(
         "Python",
@@ -235,7 +207,7 @@ def main() -> None:
         "Python Software Foundation",
         "Python Software Foundation License, version 2",
         "https://www.python.org/",
-        "python3*.dll, base_library.zip, libcrypto-*.dll, libssl-*.dll, libffi-*.dll, "
+        "python3*.dll, base_library.zip, libcrypto-3.dll, libssl-3.dll, libffi-*.dll, "
         "typing_extensions, VCRUNTIME140*.dll, ucrtbase.dll, api-ms-win-*.dll",
         Path(sys.base_prefix, "LICENSE.txt").read_text(encoding="utf-8"),
         (

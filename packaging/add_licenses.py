@@ -3,7 +3,7 @@
 build.ps1 runs it. It stops the build if the app has something in it that no
 text in the licenses folder covers: then collect_licenses.py needs an entry for
 that. It also lists the versions used and where their source code is, for the
-app and for its page on GitHub.
+app and for its page on GitHub, and stops if one of those links is dead.
 """
 
 from __future__ import annotations
@@ -12,7 +12,10 @@ import os
 import re
 import shutil
 import sys
-from functools import cache
+import urllib.error
+import urllib.request
+from collections.abc import Collection
+from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import version
 from pathlib import Path, PurePosixPath
 
@@ -24,19 +27,11 @@ PACKAGES = (
 )  # fmt: skip
 
 
-@cache
-def sdl_versions() -> dict[str, str]:
+def sdl_version() -> str:
     os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
     import pygame
-    from pygame import font, image, mixer
 
-    found = {
-        "SDL": pygame.get_sdl_version(),
-        "SDL_image": image.get_sdl_image_version(),
-        "SDL_mixer": mixer.get_sdl_mixer_version(),
-        "SDL_ttf": font.get_sdl_ttf_version(),
-    }
-    return {name: ".".join(map(str, numbers)) for name, numbers in found.items()}
+    return ".".join(map(str, pygame.get_sdl_version()))
 
 
 def covered() -> list[str]:
@@ -70,23 +65,35 @@ def uncovered(names: set[str], patterns: list[str]) -> list[str]:
     )
 
 
-def sources(app_version: str) -> str:
-    """Which versions are in this build, and where to get their source code."""
-    qt = version("PyQt6-Qt6")
+def sources() -> dict[str, str]:
+    """Which versions of the libraries are in this build, and where their source code is."""
+    qt, sdl = version("PyQt6-Qt6"), sdl_version()
     python = ".".join(map(str, sys.version_info[:3]))
     found = {
-        f"Musync {app_version}": f"https://github.com/{REPOSITORY}/tree/v{app_version}",
         f"Qt {qt}": f"https://download.qt.io/archive/qt/{qt.rpartition('.')[0]}/{qt}/single/",
         f"Python {python}": f"https://www.python.org/ftp/python/{python}/",
+        f"SDL {sdl}": f"https://github.com/libsdl-org/SDL/releases/tag/release-{sdl}",
     }
     for name in PACKAGES:
         number = version(name)
         found[f"{name} {number}"] = f"https://pypi.org/project/{name}/{number}/#files"
-    for name, number in sdl_versions().items():
-        found[f"{name} {number}"] = (
-            f"https://github.com/libsdl-org/{name}/releases/tag/release-{number}"
-        )
-    return "\n".join(f"- {name}: <{address}>" for name, address in found.items())
+    return found
+
+
+def dead(links: Collection[str]) -> list[str]:
+    """Those that lead nowhere."""
+
+    def gone(link: str) -> bool:
+        try:
+            urllib.request.urlopen(link, timeout=20).close()
+        except urllib.error.HTTPError as error:
+            return error.code == 404
+        except OSError:
+            pass  # that site is down, which doesn't make the link wrong
+        return False
+
+    with ThreadPoolExecutor() as pool:
+        return [link for link, is_gone in zip(links, pool.map(gone, links)) if is_gone]
 
 
 def plain(markdown: str) -> str:
@@ -101,9 +108,14 @@ def main(folder: str) -> None:
     app, build = Path(folder), ROOT / "build"
     if missing := uncovered(contents(app), covered()):
         raise SystemExit("No license text covers: " + ", ".join(missing))
+    links = sources()
+    if missing := dead(links.values()):
+        raise SystemExit("Nothing at: " + ", ".join(missing))
     version_file = (ROOT / "musync/__init__.py").read_text(encoding="utf-8")
     app_version = re.search(r'__version__ = "(.+?)"', version_file)[1]
-    versions = sources(app_version)
+    # Our own is there once this version is published.
+    ours = {f"Musync {app_version}": f"https://github.com/{REPOSITORY}/tree/v{app_version}"}
+    versions = "\n".join(f"- {name}: <{link}>" for name, link in (ours | links).items())
 
     for name in ("LICENSE.txt", "PRIVACY.md"):
         shutil.copy(ROOT / name, app / name)

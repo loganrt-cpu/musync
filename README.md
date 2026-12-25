@@ -264,8 +264,9 @@ it up within about six hours. `packaging/build.ps1` builds it on your own PC,
 if Inno Setup 6 is installed.
 
 After adding a library, add it to `packaging/collect_licenses.py` and run that. The
-build stops if the app has something in it without a license text. If the app
-starts sending or saving something new, `PRIVACY.md` has to say so.
+build stops if the app has something in it without a license text, or if a link to a
+library's source code is dead. If the app starts sending or saving something new,
+`PRIVACY.md` has to say so.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install pytest
