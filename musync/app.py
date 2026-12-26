@@ -5,13 +5,16 @@ from __future__ import annotations
 import os
 import sys
 import time
+import traceback
+from collections.abc import Callable
 
-from PyQt6.QtCore import QObject, QTimer, QUrl
+from PyQt6.QtCore import QObject, Qt, QTimer, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QLineEdit, QMenu, QSystemTrayIcon
 
 from . import icons, paths, win32
+from .about import POLICY, PolicyDialog
 from .chords import ChordDetector
 from .config import CONFIG_PATH, Config
 from .controller import ControllerReader
@@ -31,9 +34,9 @@ INSTANCE_NAME = os.environ.get("RL_MUSIC_OVERLAY_INSTANCE", "rl-music-overlay")
 
 
 class App(QObject):
-    def __init__(self) -> None:
+    def __init__(self, config: Config) -> None:
         super().__init__()
-        self.config = Config.load()
+        self.config = config
         if CONFIG_PATH.exists():
             self.config.back_up()
         self._opened = time.monotonic()
@@ -244,17 +247,23 @@ def _tell_running_copy(message: bytes) -> bool:
     return True
 
 
-def _listen(app: App) -> QLocalServer:
-    server = QLocalServer(app)
+class Listener(QLocalServer):
+    """Hears when Musync is opened again, or when the installer wants it closed."""
 
-    def connected() -> None:
-        socket = server.nextPendingConnection()
+    def __init__(self) -> None:
+        super().__init__(QApplication.instance())
+        self.show: Callable[[], None] = lambda: None  # brings what's open to the front
+        self.newConnection.connect(self._on_connection)
+        self.listen(INSTANCE_NAME)
+
+    def _on_connection(self) -> None:
+        socket = self.nextPendingConnection()
 
         def finished() -> None:
             if bytes(socket.readAll()) == b"quit":
-                QApplication.quit()
+                QApplication.exit()  # quit() does nothing while _ask_to_accept waits
             else:
-                app.show_window()
+                self.show()
             socket.deleteLater()
 
         if socket.state() == QLocalSocket.LocalSocketState.UnconnectedState:
@@ -262,9 +271,24 @@ def _listen(app: App) -> QLocalServer:
         else:
             socket.disconnected.connect(finished)
 
-    server.newConnection.connect(connected)
-    server.listen(INSTANCE_NAME)
-    return server
+
+def _ask_to_accept(config: Config, listener: Listener, quietly: bool) -> bool:
+    """Whether they accept the privacy policy. If they do, that's saved."""
+    dialog = PolicyDialog(changed=bool(config.accepted_policy))
+    listener.show = dialog.come_forward
+    if quietly:  # they didn't open it just now, so it mustn't catch what they're typing
+        dialog.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        QTimer.singleShot(0, lambda: QApplication.alert(dialog))
+    else:
+        QTimer.singleShot(0, dialog.come_forward)  # after an update it can open behind others
+    if not dialog.exec():
+        return False
+    config.accepted_policy = POLICY
+    try:
+        config.save()
+    except OSError:
+        traceback.print_exc()  # it runs all the same, and asks again next time
+    return True
 
 
 def _quit_running_copy() -> int:
@@ -296,11 +320,18 @@ def main() -> int:
     # Not any earlier: the self-test and --quit mustn't touch the player's files.
     paths.prepare()
     background = "--background" in options
-    if install_at_start(Config.load().auto_update, background):
+    config = Config.load()
+    if install_at_start(config.auto_update, background):
         return 0  # the installer opens the new version
 
-    app = App()
-    app.server = _listen(app)
+    listener = Listener()
+    if config.accepted_policy != POLICY:
+        # None of the app exists yet, so it can't look at anything or send anything.
+        if not _ask_to_accept(config, listener, quietly=background):
+            return 0
+        background = False  # show that it's running now
+    app = App(config)
+    listener.show = app.show_window
     qt.aboutToQuit.connect(app.shutdown)
     app.start(show=not background)
     return qt.exec()

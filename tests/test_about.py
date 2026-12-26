@@ -1,7 +1,6 @@
 """The licenses and the privacy policy: complete, true, and readable in the app."""
 
 import hashlib
-import os
 import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,16 +9,12 @@ from pathlib import Path
 from threading import Thread
 
 import pytest
+from PyQt6.QtCore import QUrl
+from PyQt6.QtWidgets import QPushButton
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from PyQt6.QtCore import QUrl  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QPushButton  # noqa: E402
-
-from musync import about  # noqa: E402
-from musync.config import Config  # noqa: E402
-from musync.main_window import MainWindow  # noqa: E402
-from musync.party.matching import COVER_HOSTS  # noqa: E402
+from musync import about
+from musync.config import Config
+from musync.party.matching import COVER_HOSTS
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "packaging"))
@@ -115,18 +110,14 @@ def test_the_installer_shows_the_policy_without_markup():
 
 
 @pytest.fixture
-def dialog(monkeypatch):
-    qt = QApplication.instance() or QApplication([])
+def dialog(window, monkeypatch):
     opened = []
     monkeypatch.setattr(
         about.QDesktopServices, "openUrl", lambda url: opened.append(url.toString())
     )
-    window = MainWindow(Config())
     dialog = about.AboutDialog(window)
     dialog.opened = opened
-    yield dialog
-    dialog.close()
-    qt.processEvents()
+    return dialog
 
 
 def click(dialog, text):

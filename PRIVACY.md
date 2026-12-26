@@ -1,11 +1,14 @@
 # Privacy policy
 
-Last updated: December 25, 2026
+Last updated: December 26, 2026
 
 This covers everything Musync does with your information. Musync has no accounts,
 ads or tracking, and its maker, [loganrt-cpu](https://github.com/loganrt-cpu),
 receives nothing about you. What it knows stays on your PC, except what it takes
 to get updates and to listen with friends.
+
+The first time you open Musync, it asks you to accept this policy, and does
+nothing else until you do.
 
 ## On your PC
 
@@ -27,7 +30,8 @@ Musync works with these. None of it leaves your PC unless the next part says so.
 These are saved in `%APPDATA%\Musync`, and uninstalling asks whether to delete them:
 
 - **Settings**: your binds, the overlay's look and position, the names of games
-  with a position of their own, your party name and your Spotify Client ID.
+  with a position of their own, your party name, your Spotify Client ID, and the
+  date of the policy you accepted.
 - **Your Spotify sign-in**, if you connect it. Windows encrypts it for your
   account, and **Disconnect** deletes it. Musync never sees your password.
 - **A log** of errors since Musync last started. It isn't sent anywhere.
@@ -75,6 +79,6 @@ delete them.
 Ask on [Musync's GitHub page](https://github.com/loganrt-cpu/musync/issues). It's
 public, so leave out anything private. Musync's maker has no data about you, so
 there's nothing to look up or delete on request. If this policy changes, the new
-one comes with an update, and
-[earlier ones](https://github.com/loganrt-cpu/musync/commits/main/PRIVACY.md) stay
+one comes with an update and you're asked to accept it.
+[Earlier ones](https://github.com/loganrt-cpu/musync/commits/main/PRIVACY.md) stay
 public.

@@ -126,7 +126,7 @@ def _window() -> str:
     from PyQt6.QtGui import QImageReader
 
     from . import icons
-    from .about import AboutDialog
+    from .about import AboutDialog, PolicyDialog
     from .config import Config
     from .main_window import PAGES, MainWindow
     from .setup_dialog import SetupDialog
@@ -137,6 +137,9 @@ def _window() -> str:
         assert not window.grab().isNull()
     assert not SetupDialog(window).grab().isNull()
     assert not AboutDialog(window).grab().isNull()
+    policy = PolicyDialog()
+    assert not policy.grab().isNull()
+    assert "Last updated" in policy.text.toPlainText()
     image = icons.pixmap("home", "#ff0000").toImage()
     drawn = (image.pixelColor(x, y).alpha() for x in range(image.width()) for y in range(image.height()))
     assert any(drawn), "icons are blank"

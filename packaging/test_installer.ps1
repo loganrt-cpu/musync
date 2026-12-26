@@ -14,10 +14,28 @@ function Invoke-Program($file, $arguments) {
     if ($p.ExitCode) { throw "$file $arguments failed ($($p.ExitCode))" }
 }
 function Assert($what, $ok) { if (-not $ok) { throw "FAILED: $what" }; "ok  $what" }
-function Get-App($name = 'Musync') { @(Get-Process $name -ErrorAction SilentlyContinue) }
-function Wait-App($count, $name = 'Musync') {
-    foreach ($i in 1..60) { if ((Get-App $name).Count -eq $count) { return $true }; Start-Sleep -Milliseconds 500 }
+function Wait-Until($check) {
+    foreach ($i in 1..60) { if (& $check) { return $true }; Start-Sleep -Milliseconds 500 }
     $false
+}
+function Get-App($name = 'Musync') { @(Get-Process $name -ErrorAction SilentlyContinue) }
+function Wait-App($count, $name = 'Musync') { Wait-Until { (Get-App $name).Count -eq $count } }
+
+# Finds buttons in the app's window and presses them, like a screen reader does.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function Get-Button($text) {
+    $element = [System.Windows.Automation.AutomationElement]
+    $named = [System.Windows.Automation.PropertyCondition]::new($element::NameProperty, $text)
+    foreach ($p in Get-App) {
+        $itsOwn = [System.Windows.Automation.PropertyCondition]::new($element::ProcessIdProperty, $p.Id)
+        foreach ($window in $element::RootElement.FindAll('Children', $itsOwn)) {
+            if ($button = $window.FindFirst('Descendants', $named)) { return $button }
+        }
+    }
+}
+function Push-Button($text) {
+    if (-not (Wait-Until { Get-Button $text })) { throw "FAILED: there is no $text button" }
+    (Get-Button $text).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
 Invoke-Program $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
@@ -37,13 +55,26 @@ Assert 'installed copy passes its self-test' ($p.ExitCode -eq 0)
 Assert 'self-test leaves settings alone' ((Test-Path $untouched) -and -not (Test-Path $data))
 Remove-Item (Split-Path $untouched) -Recurse -Force
 
+# Nothing may run until the privacy policy is accepted. If this broke, nobody could
+# open the app, and it couldn't update itself either.
+$settings = "$data\config.json"
+$backup = "$data\config.backup.json"  # written when the app really starts
+Start-Process $exe
+Push-Button 'Quit'
+Assert 'declining the policy quits' (Wait-App 0)
 Start-Process $exe '--background'
-Assert 'app starts' (Wait-App 1)
+Assert 'asks again next time' (Wait-Until { Get-Button 'Accept' })
+Invoke-Program $exe '--quit'
+Assert 'can be closed while it asks' (Wait-App 0)
+Assert 'nothing saved so far' (-not (Test-Path $settings) -and -not (Test-Path $backup))
+Start-Process $exe '--background'
+Push-Button 'Accept'
+Assert 'app starts once the policy is accepted' (Wait-Until { Test-Path $backup })
 Start-Sleep 4
 Assert 'app keeps running' ((Get-App).Count -eq 1)
 $old = (Get-App)[0].Id
-New-Item -ItemType Directory -Force $data | Out-Null
-Set-Content "$data\config.json" '{"scale": 123}'
+Set-Content $settings ((Get-Content $settings -Raw) -replace '"scale": 100', '"scale": 123')
+Remove-Item $backup
 Set-Content "$dir\_internal\left-over.txt" 'x'
 
 # The same way the app updates itself
@@ -51,14 +82,15 @@ Invoke-Program $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /REOPEN=backgrou
 Assert 'update reopens the app' (Wait-App 1)
 Assert 'update closed the old copy' ((Get-App)[0].Id -ne $old)
 Assert 'update removes old files' (-not (Test-Path "$dir\_internal\left-over.txt"))
-Assert 'update keeps settings' ((Get-Content "$data\config.json" -Raw) -match '123')
+Assert 'the policy is not asked again' (Wait-Until { Test-Path $backup })
+Assert 'update keeps settings' ((Get-Content $settings -Raw) -match '"scale": 123')
 
 Invoke-Program "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 Assert 'uninstall closes the app' (Wait-App 0)
 foreach ($i in 1..20) { if (Test-Path $dir) { Start-Sleep -Milliseconds 500 } }
 Assert 'uninstall removes the program' (-not (Test-Path $exe))
 Assert 'uninstall removes the shortcut' (-not (Test-Path $startMenu))
-Assert 'silent uninstall keeps settings' (Test-Path "$data\config.json")
+Assert 'silent uninstall keeps settings' (Test-Path $settings)
 
 # Someone with the last version under the old name, updating from inside the app
 Remove-Item $data -Recurse -Force
@@ -77,7 +109,7 @@ Assert '2.1 starts' (Wait-App 1 $oldName)
 Invoke-Program $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /REOPEN=background'
 Assert '2.1 was closed' (Wait-App 0 $oldName)
 Assert '2.1 updates into the new app' (Wait-App 1)
-Start-Sleep 3
+Assert 'and asks to accept the policy' (Wait-Until { Get-Button 'Accept' })
 Assert 'old program is gone' (-not (Test-Path "$oldDir\$oldName.exe"))
 Assert 'new program is in place' (Test-Path "$oldDir\Musync.exe")
 Assert 'browser extension stays where browsers load it' (Test-Path "$oldDir\browser_extension\manifest.json")
@@ -85,8 +117,10 @@ foreach ($place in 'Programs', 'Startup', 'DesktopDirectory') {
     $folder = [Environment]::GetFolderPath($place)
     Assert "$place shortcut renamed" ((Test-Path "$folder\Musync.lnk") -and -not (Test-Path "$folder\$oldName.lnk"))
 }
-Assert 'settings came along' ((Get-Content "$data\config.json" -Raw).Trim() -eq $mine)
-$kept = Get-Content "$data\config.backup.json" -Raw | ConvertFrom-Json  # as the new version understood them
+Assert 'settings came along' ((Get-Content $settings -Raw).Trim() -eq $mine)
+Push-Button 'Accept'
+Assert 'the new version starts' (Wait-Until { Test-Path $backup })
+$kept = Get-Content $settings -Raw | ConvertFrom-Json  # as the new version understood them
 Assert 'the new version uses them' ($kept.scale -eq 123 -and $kept.party_name -eq 'Someone' -and "$($kept.bindings.previous)" -eq 'dpad_left ls' -and "$($kept.bindings.clear)" -eq 'ls y' -and $kept.overlay_x -eq 0 -and $kept.overlay_y -eq 1)
 $entries = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -in 'Musync', $oldName })
 Assert 'listed once in Windows, under the new name' ($entries.Count -eq 1 -and $entries[0].DisplayName -eq 'Musync')

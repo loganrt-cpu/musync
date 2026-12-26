@@ -84,6 +84,8 @@ class Config:
     # a window: how its title starts.
     game_window_title: str = ""
 
+    accepted_policy: str = ""  # date of the privacy policy they accepted
+
     # Offer to set up the browser extension at launch, until it has linked once
     offer_extension: bool = True
 
@@ -146,7 +148,10 @@ class Config:
                 x, y = map(_fraction, spot)
                 if game and x is not None and y is not None:
                     cfg.game_positions[game] = [x, y]
-        for name in ("preferred_player", "party_name", "spotify_client_id", "game_window_title"):
+        for name in (
+            "preferred_player", "party_name", "spotify_client_id", "game_window_title",
+            "accepted_policy",
+        ):  # fmt: skip
             if isinstance(raw.get(name), str):
                 setattr(cfg, name, raw[name].strip())
         broker = raw.get("party_broker")

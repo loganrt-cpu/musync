@@ -18,6 +18,10 @@ run it. Nothing else is needed, and it doesn't ask for administrator rights.
 The installer isn't signed, so Windows may say it "protected your PC". Check
 that you got it from this repo, then choose **More info > Run anyway**.
 
+The first time it opens, the app asks you to accept its
+[privacy policy](PRIVACY.md), and does nothing else until you do. It only asks
+again if the policy changes.
+
 Set your game's display mode to **Borderless**. In exclusive fullscreen the
 buttons still work, but Windows may not draw the overlay over the game.
 
@@ -265,8 +269,11 @@ if Inno Setup 6 is installed.
 
 After adding a library, add it to `packaging/collect_licenses.py` and run that. The
 build stops if the app has something in it without a license text, or if a link to a
-library's source code is dead. If the app starts sending or saving something new,
-`PRIVACY.md` has to say so.
+library's source code is dead.
+
+If the app starts sending or saving something new, `PRIVACY.md` has to say so.
+Give it a new date then, also as `POLICY` in `about.py`, and everyone is asked to
+accept it again.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install pytest
@@ -286,7 +293,7 @@ library's source code is dead. If the app starts sending or saving something new
 | `covers.py`          | Downloads small covers for the queue         |
 | `browsers.py`        | Finds and opens browsers for the setup       |
 | `setup_dialog.py`    | Walks through adding the browser extension   |
-| `about.py`           | Shows the licenses and the privacy policy    |
+| `about.py`           | Licenses, and the privacy policy to accept   |
 | `placement.py`       | Overlay positions and snapping               |
 | `theme.py`           | Look shared by the overlay and the app        |
 | `typing_guard.py`    | Notices typing, so keyboard binds stay quiet |

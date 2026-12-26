@@ -15,7 +15,6 @@ from musync import covers as covers_module  # noqa: E402
 from musync import overlay as overlay_module  # noqa: E402
 from musync.config import Config  # noqa: E402
 from musync.games import game_name  # noqa: E402
-from musync.main_window import MainWindow  # noqa: E402
 from musync.overlay import Overlay  # noqa: E402
 from musync.pages import OverlayPage  # noqa: E402
 from musync.party.engine import PartyView  # noqa: E402
@@ -26,11 +25,6 @@ from musync.paths import EXTENSION_DIR  # noqa: E402
 from musync.theme import Tile  # noqa: E402
 
 LEFT, NONE = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
-
-
-@pytest.fixture(scope="module")
-def qt():
-    yield QApplication.instance() or QApplication([])
 
 
 @pytest.fixture
@@ -260,12 +254,11 @@ def test_tile_shows_its_cover_once_loaded(qt, monkeypatch):
     assert tile.grab().toImage().pixelColor(5, 20) == QColor("red")
 
 
-def test_setup_window(qt, monkeypatch):
+def test_setup_window(window, monkeypatch):
     opened = []
     chrome = browsers.Browser("Chrome", "chrome.exe", "chrome://extensions")
     monkeypatch.setattr(browsers, "installed", lambda: [chrome])
     monkeypatch.setattr(browsers.os, "startfile", opened.append)
-    window = MainWindow(Config())
     window.connections.install_requested.emit()
     dialog = window._setup
     assert dialog.isVisible() and dialog._never.isHidden()  # the player asked for it
@@ -281,4 +274,3 @@ def test_setup_window(qt, monkeypatch):
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert window._setup is None
     window.open_setup(offered=True)._never.click()
-    window.close()
