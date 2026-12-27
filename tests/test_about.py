@@ -9,8 +9,8 @@ from pathlib import Path
 from threading import Thread
 
 import pytest
-from PyQt6.QtCore import QUrl
-from PyQt6.QtWidgets import QPushButton
+from PySide6.QtCore import QUrl
+from PySide6.QtWidgets import QPushButton
 
 from musync import about
 from musync.config import Config
@@ -30,24 +30,41 @@ def test_the_license_is_the_gpl_word_for_word():
     assert hashlib.sha256(text.encode()).hexdigest() == official
 
 
+def libraries(file):
+    names = re.findall(r"^[\w.-]+", (ROOT / file).read_text(), re.M)
+    return {name.lower().replace("_", "-") for name in names}
+
+
 def test_every_library_we_use_has_a_license():
-    needed = re.findall(r"^[\w.-]+", (ROOT / "requirements.txt").read_text(), re.M)
-    needed = {name.lower().replace("_", "-") for name in needed}
+    needed = libraries("requirements.txt")
     assert len(needed) >= 5
     modules = {
         module
         for module, owners in packages_distributions().items()
         if needed & {owner.lower().replace("_", "-") for owner in owners}
     }
-    assert {"PyQt6", "pygame", "winrt"} <= modules
-    assert not uncovered(modules, covered())
-    # The build says where to get each one's source; PyWinRT has a package per namespace.
-    listed = {name.lower().replace("_", "-") for name in PACKAGES}
-    assert {n for n in needed - listed if not n.startswith("winrt-")} == set()
+    assert {"PySide6", "pygame", "winrt"} <= modules
+    # Of pygame, only SDL2.dll is in the app. Shiboken is shiboken6, which PySide6 brings.
+    assert not uncovered(modules - {"pygame", "Shiboken"}, covered())
+    # The build says where to get each one's source; some come in several packages.
+    listed = {name.lower().split("-")[0] for name in ("PySide6", *PACKAGES)}
+    assert {name.split("-")[0] for name in needed} - listed == {"pygame"}
+
+
+def test_the_installer_never_gets_a_version_nobody_tried():
+    file = "packaging/constraints.txt"
+    assert libraries("requirements.txt") <= libraries(file)
+    exact = re.findall(r"^[\w.-]+==[\d.]+$", (ROOT / file).read_text(), re.M)
+    assert len(exact) == len(libraries(file))
+    build = (ROOT / "packaging/build.ps1").read_text()
+    tests = (ROOT / ".github/workflows/release.yml").read_text()
+    for commands in (build, tests):
+        lines = [line for line in commands.splitlines() if "-r requirements.txt" in line]
+        assert lines and all("constraints.txt" in line for line in lines)
 
 
 def test_a_library_without_a_license_is_noticed():
-    fine = {"json", "_ssl.pyd", "musync", "PyQt6/Qt6/plugins/tls/qschannelbackend.dll", "SDL2.dll"}
+    fine = {"json", "_ssl.pyd", "musync", "PySide6/plugins/tls/qschannelbackend.dll", "SDL2.dll"}
     new = {"requests", "libnew-1.dll", "_new.cp314-win_amd64.pyd", "numpy/core.pyd"}
     # app.spec leaves these out, so their licenses aren't here either.
     left_out = {"SDL2_mixer.dll", "pygame/freetype.dll", "libcrypto-3-x64.dll"}

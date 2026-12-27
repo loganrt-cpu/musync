@@ -19,19 +19,15 @@ from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import version
 from pathlib import Path, PurePosixPath
 
+from PySide6.QtCore import qVersion
+
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from musync import sdl  # noqa: E402
+
 REPOSITORY = os.environ.get("GITHUB_REPOSITORY") or "loganrt-cpu/musync"
-PACKAGES = (
-    "PyQt6", "PyQt6-sip", "pygame-ce", "cryptography", "cffi", "paho-mqtt", "websockets",
-    "winrt-runtime", "typing-extensions", "pyinstaller",
-)  # fmt: skip
-
-
-def sdl_version() -> str:
-    os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
-    import pygame
-
-    return ".".join(map(str, pygame.get_sdl_version()))
+PACKAGES = ("paho-mqtt", "websockets", "winrt-runtime", "typing-extensions", "pyinstaller")
 
 
 def covered() -> list[str]:
@@ -67,12 +63,14 @@ def uncovered(names: set[str], patterns: list[str]) -> list[str]:
 
 def sources() -> dict[str, str]:
     """Which versions of the libraries are in this build, and where their source code is."""
-    qt, sdl = version("PyQt6-Qt6"), sdl_version()
+    qt, controllers = qVersion(), sdl.version()
     python = ".".join(map(str, sys.version_info[:3]))
     found = {
         f"Qt {qt}": f"https://download.qt.io/archive/qt/{qt.rpartition('.')[0]}/{qt}/single/",
+        f"PySide6 {qt}": f"https://github.com/pyside/pyside-setup/tree/v{qt}",
         f"Python {python}": f"https://www.python.org/ftp/python/{python}/",
-        f"SDL {sdl}": f"https://github.com/libsdl-org/SDL/releases/tag/release-{sdl}",
+        f"SDL {controllers}": "https://github.com/libsdl-org/SDL/releases/tag/"
+        f"release-{controllers}",
     }
     for name in PACKAGES:
         number = version(name)

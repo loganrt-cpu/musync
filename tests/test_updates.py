@@ -83,9 +83,9 @@ def test_check_tells_whether_it_was_tried(tmp_path, monkeypatch):
     answer = json.dumps(release()).encode()
     monkeypatch.setattr(updates, "_open", lambda url: io.BytesIO(answer if "api." in url else DATA))
     monkeypatch.setattr(updates.subprocess, "Popen", lambda args, **_: None)
-    updater, seen = updates.Updater(True), []
+    seen = []
+    updater = updates.Updater(True, lambda version, untried: seen.append((version, untried)))
     updater._pending = updates.Pending(tmp_path)
-    updater.ready.connect(lambda version, untried: seen.append((version, untried)))
     updater.check("someone/app")
     assert updater.install()
     updater.check("someone/app")

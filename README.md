@@ -16,7 +16,9 @@ Download **Musync-Setup.exe** from the repo's **Releases** page and
 run it. Nothing else is needed, and it doesn't ask for administrator rights.
 
 The installer isn't signed, so Windows may say it "protected your PC". Check
-that you got it from this repo, then choose **More info > Run anyway**.
+that you got it from this repo, then choose **More info > Run anyway**. Where
+Smart App Control is on, it can block the installer for the same reason, and it
+has no exceptions for single apps.
 
 The first time it opens, the app asks you to accept its
 [privacy policy](PRIVACY.md), and does nothing else until you do. It only asks
@@ -267,9 +269,13 @@ installing, updating and removing it, and publishes it. Installed copies pick
 it up within about six hours. `packaging/build.ps1` builds it on your own PC,
 if Inno Setup 6 is installed.
 
-After adding a library, add it to `packaging/collect_licenses.py` and run that. The
-build stops if the app has something in it without a license text, or if a link to a
-library's source code is dead.
+After adding a library, give it an exact version in `packaging/constraints.txt`, add it
+to `packaging/collect_licenses.py` and run that. The build stops if the app has something
+in it without a license text, or if a link to a library's source code is dead.
+
+A release also stops if Smart App Control, which many Windows 11 PCs have on, would
+block one of the libraries' files. It allows those that are signed or well known to
+Microsoft, so an older version of a small library can be better than its newest.
 
 If the app starts sending or saving something new, `PRIVACY.md` has to say so.
 Give it a new date then, also as `POLICY` in `about.py`, and everyone is asked to
@@ -283,11 +289,13 @@ accept it again.
 | File                 | Purpose                                      |
 | -------------------- | -------------------------------------------- |
 | `chords.py`          | Button names, combo detection and recording  |
-| `controller.py`      | Background gamepad polling (SDL)             |
+| `controller.py`      | Background gamepad polling                   |
+| `sdl.py`             | The few functions of SDL which that takes    |
 | `media.py`           | Windows media session: song info, commands   |
 | `sources.py`         | Which players and sites count as music       |
-| `overlay.py`         | The now-playing card (PyQt6)                 |
+| `overlay.py`         | The now-playing card (PySide6)               |
 | `updates.py`         | Downloads and installs new versions          |
+| `blocked.py`         | Speaks up if Windows blocks a part of it     |
 | `paths.py`           | Where settings and app files are             |
 | `games.py`           | Names games by their window titles           |
 | `covers.py`          | Downloads small covers for the queue         |
@@ -297,12 +305,12 @@ accept it again.
 | `placement.py`       | Overlay positions and snapping               |
 | `theme.py`           | Look shared by the overlay and the app        |
 | `typing_guard.py`    | Notices typing, so keyboard binds stay quiet |
-| `main_window.py`     | The app's window and sidebar (PyQt6)         |
+| `main_window.py`     | The app's window and sidebar (PySide6)       |
 | `pages.py`           | Home, Controls, Overlay and Connections      |
 | `now_playing.py`     | Current song with cover, progress, buttons   |
 | `icons.py`           | Vector icons and the app's logo              |
-| `win32.py`           | Focused window, monitor and media key calls  |
-| `party_panel.py`     | The Party page (PyQt6)                       |
+| `win32.py`           | Calls to Windows: focus, keys, encryption    |
+| `party_panel.py`     | The Party page (PySide6)                     |
 | `app.py`             | Wires it all together                        |
 
 Parties live in `musync/party/`:

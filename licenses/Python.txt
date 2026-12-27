@@ -4,7 +4,7 @@ Copyright (c) Python Software Foundation
 
 License: Python Software Foundation License, version 2
 Website: https://www.python.org/
-Files:   python3*.dll, base_library.zip, libcrypto-3.dll, libssl-3.dll, libffi-*.dll, typing_extensions, VCRUNTIME140*.dll, ucrtbase.dll, api-ms-win-*.dll
+Files:   python3*.dll, base_library.zip, libcrypto-3.dll, libssl-3.dll, libffi-*.dll, typing_extensions, ucrtbase.dll, api-ms-win-*.dll, **/VCRUNTIME140*.dll, **/MSVCP140*.dll, **/msvcp140*.dll
 
 ==============================================================================
 
@@ -1595,4 +1595,4 @@ Microsoft Visual C++ Runtime
 ==============================================================================
 
 Copyright (c) Microsoft Corporation. All rights reserved.
-Python and Qt need these files, and Microsoft lets programs bring them along.
+Python and the libraries need these files, and Microsoft lets programs bring them.

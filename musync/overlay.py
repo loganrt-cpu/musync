@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QPoint, QPointF, QPropertyAnimation, QRect, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import (
+from PySide6.QtCore import QPoint, QPointF, QPropertyAnimation, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetricsF,
@@ -14,7 +14,7 @@ from PyQt6.QtGui import (
     QPixmap,
     QPolygonF,
 )
-from PyQt6.QtWidgets import QWidget
+from PySide6.QtWidgets import QWidget
 
 from . import theme, win32
 from .config import Config
@@ -47,7 +47,7 @@ def draw_icon(p: QPainter, action: str, center: QPointF, size: float, color: QCo
         for x in (-h * 0.75, h * 0.2):
             p.drawRoundedRect(QRectF(x, -h, h * 0.55, size), 1.5, 1.5)
     elif action == "clear":
-        p.setPen(QPen(color, size * 0.16, cap=Qt.PenCapStyle.RoundCap))
+        p.setPen(QPen(color, size * 0.16, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawLine(QPointF(-h * 0.7, -h * 0.7), QPointF(h * 0.7, h * 0.7))
         p.drawLine(QPointF(-h * 0.7, h * 0.7), QPointF(h * 0.7, -h * 0.7))
     elif action == "play":
@@ -60,9 +60,9 @@ def draw_icon(p: QPainter, action: str, center: QPointF, size: float, color: QCo
 
 
 class Overlay(QWidget):
-    moved = pyqtSignal(float, float)  # dragged to here, as fractions (placement.py)
-    game_seen = pyqtSignal(str)  # its name
-    moving_ended = pyqtSignal()  # a game came to the front
+    moved = Signal(float, float)  # dragged to here, as fractions (placement.py)
+    game_seen = Signal(str)  # its name
+    moving_ended = Signal()  # a game came to the front
 
     def __init__(self, config: Config) -> None:
         super().__init__(

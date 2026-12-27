@@ -1,4 +1,5 @@
-# Builds and tests the installer on every push. When the version number in
+# Builds and tests the installer on every push, and checks that Windows 11's Smart
+# App Control doesn't block what's in it. When the version number in
 # musync/__init__.py is new, it's also published as a release, which
 # is what installed copies update from.
 name: Build and release
@@ -33,7 +34,7 @@ jobs:
         shell: pwsh
         run: |
           python -m venv .venv
-          .\.venv\Scripts\python.exe -m pip install --quiet -r requirements.txt pytest
+          .\.venv\Scripts\python.exe -m pip install --quiet -r requirements.txt pytest -c packaging/constraints.txt
           .\.venv\Scripts\python.exe -m pytest -q
       - name: Build the installer
         shell: pwsh
@@ -44,7 +45,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: installer
-          path: dist/Musync-Setup.exe
+          path: |
+            dist/Musync-Setup.exe
+            build/release_notes.md
+
+  publish:
+    needs: build
+    runs-on: windows-2025 # older ones don't know Smart App Control
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+      - name: Would Smart App Control block it?
+        shell: powershell
+        run: ./packaging/check_trust.ps1
       - name: Publish if the version is new
         shell: pwsh
         env:

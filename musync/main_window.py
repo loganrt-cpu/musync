@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QEvent, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
+from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
     QButtonGroup,
@@ -91,10 +91,10 @@ class Dot(QWidget):
 
 
 class MainWindow(QWidget):
-    config_changed = pyqtSignal()
-    action_requested = pyqtSignal(str)  # previous, play_pause, next or clear
-    update_requested = pyqtSignal()
-    keyboard_capture = pyqtSignal(bool)  # on while a keyboard bind is recorded
+    config_changed = Signal()
+    action_requested = Signal(str)  # previous, play_pause, next or clear
+    update_requested = Signal()
+    keyboard_capture = Signal(bool)  # on while a keyboard bind is recorded
 
     def __init__(self, config: Config) -> None:
         super().__init__()

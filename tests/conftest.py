@@ -6,8 +6,8 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6 import sip  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+import shiboken6  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from musync.config import Config  # noqa: E402
 from musync.main_window import MainWindow  # noqa: E402
@@ -25,4 +25,4 @@ def window(qt):
     """The app's window. It sees all events, so it mustn't linger until Python cleans up."""
     window = MainWindow(Config())
     yield window
-    sip.delete(window)
+    shiboken6.delete(window)

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QPixmap
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -67,13 +67,13 @@ def fill(layout: QVBoxLayout, rows: list[QWidget]) -> None:
 
 
 class PartyPage(Page):
-    create_requested = pyqtSignal(str)
-    join_requested = pyqtSignal(str)
-    leave_requested = pyqtSignal()
-    search_requested = pyqtSignal(str)
-    add_requested = pyqtSignal(object)  # Song
-    remove_requested = pyqtSignal(str)  # queue item id
-    open_page = pyqtSignal(str)
+    create_requested = Signal(str)
+    join_requested = Signal(str)
+    leave_requested = Signal()
+    search_requested = Signal(str)
+    add_requested = Signal(object)  # Song
+    remove_requested = Signal(str)  # queue item id
+    open_page = Signal(str)
 
     def __init__(self, config: Config) -> None:
         super().__init__(config, "Party", "One queue. Everyone's own music service. In sync.")

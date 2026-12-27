@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import weakref
 from ctypes import wintypes
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -173,6 +174,45 @@ def protect(data: bytes) -> bytes:
 
 def unprotect(data: bytes) -> bytes:
     return _crypt("CryptUnprotectData", data)
+
+
+class Aes:
+    """AES in CBC mode with padding, as Windows does it."""
+
+    CBC = ctypes.c_void_p(0x1A1)  # BCRYPT_AES_CBC_ALG_HANDLE
+    PADDING = 1
+
+    def __init__(self, key: bytes) -> None:
+        self._bcrypt = ctypes.WinDLL("bcrypt")
+        self._key = ctypes.c_void_p()
+        self._check(
+            self._bcrypt.BCryptGenerateSymmetricKey(
+                self.CBC, ctypes.byref(self._key), None, 0, key, len(key), 0
+            )
+        )
+        weakref.finalize(self, self._bcrypt.BCryptDestroyKey, self._key)
+
+    def encrypt(self, data: bytes, start: bytes) -> bytes:
+        return self._run(self._bcrypt.BCryptEncrypt, data, start)
+
+    def decrypt(self, data: bytes, start: bytes) -> bytes:
+        return self._run(self._bcrypt.BCryptDecrypt, data, start)
+
+    def _run(self, function, data: bytes, start: bytes) -> bytes:
+        start = ctypes.create_string_buffer(start, 16)  # Windows writes into it
+        result, size = ctypes.create_string_buffer(len(data) + 16), wintypes.ULONG()
+        self._check(
+            function(
+                self._key, data, len(data), None, start, 16,
+                result, len(result), ctypes.byref(size), self.PADDING,
+            )  # fmt: skip
+        )
+        return result.raw[: size.value]
+
+    @staticmethod
+    def _check(status: int) -> None:
+        if status:
+            raise OSError(f"Windows' encryption failed (0x{status & 0xFFFFFFFF:08X})")
 
 
 def press_media_key(action: str) -> None:

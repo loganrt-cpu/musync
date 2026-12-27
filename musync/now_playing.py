@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import time
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter, QPixmap
-from PyQt6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPixmap
+from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from . import theme
 from .media import Track
@@ -83,7 +83,7 @@ class TransportButton(QAbstractButton):
 
 
 class NowPlaying(QWidget):
-    action_requested = pyqtSignal(str)
+    action_requested = Signal(str)
 
     def __init__(self, cover: int, title_style: str, controls: bool = False) -> None:
         super().__init__()

@@ -8,10 +8,10 @@ import time
 import traceback
 from collections.abc import Callable
 
-from PyQt6.QtCore import QObject, Qt, QTimer, QUrl
-from PyQt6.QtGui import QAction, QDesktopServices
-from PyQt6.QtNetwork import QLocalServer, QLocalSocket
-from PyQt6.QtWidgets import QApplication, QLineEdit, QMenu, QSystemTrayIcon
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QSystemTrayIcon
 
 from . import icons, paths, win32
 from .about import POLICY, PolicyDialog
@@ -34,6 +34,8 @@ INSTANCE_NAME = os.environ.get("RL_MUSIC_OVERLAY_INSTANCE", "rl-music-overlay")
 
 
 class App(QObject):
+    update_ready = Signal(str, bool)  # its version, not tried yet
+
     def __init__(self, config: Config) -> None:
         super().__init__()
         self.config = config
@@ -51,7 +53,7 @@ class App(QObject):
         self.keyboard = KeyboardReader(self.config.keyboard_bindings)
         self.keyboard.watch_chat = self.config.ignore_while_typing
         self.typing = TypingGuard()
-        self.updater = Updater(self.config.auto_update)
+        self.updater = Updater(self.config.auto_update, self.update_ready.emit)
         self.media = MediaController(self.config.preferred_player, self.config.force_previous)
         self.party = PartyEngine(self.config)
         self.media.music_tabs = self.party.music_tabs
@@ -88,7 +90,7 @@ class App(QObject):
         self.window.config_changed.connect(self._on_config_changed)
         self.window.action_requested.connect(self._run)
         self.window.update_requested.connect(self._update)
-        self.updater.ready.connect(self._on_update)
+        self.update_ready.connect(self._on_update)
         self.media.cleared.connect(self.window.home.show_cleared)
         placing = self.window.overlay
         placing.moving_changed.connect(self.overlay.set_moving)

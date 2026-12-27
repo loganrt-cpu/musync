@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-
-from PyQt6.QtCore import QObject, QSize, Qt, QUrl, pyqtSignal
-from PyQt6.QtGui import QImage, QPixmap
-from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
-
+from PySide6.QtCore import QObject, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
 SIZE = 120  # enough for the largest list picture on a high-resolution screen
 MAX_KEPT = 200
@@ -15,7 +13,7 @@ TIMEOUT_MS = 15_000
 
 
 class Covers(QObject):
-    loaded = pyqtSignal(str)
+    loaded = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()

@@ -8,7 +8,7 @@ import time
 import traceback
 from dataclasses import dataclass, field
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PySide6.QtCore import QObject, Signal
 
 from .. import __version__
 from ..config import Config
@@ -69,11 +69,11 @@ class PositionGuess:
 
 
 class PartyEngine(QObject):
-    view_changed = pyqtSignal(object)  # PartyView
-    command_received = pyqtSignal(str, str, bool)  # action, who asked, already done
-    skip_player = pyqtSignal()  # press "next" on the host's own player
-    search_done = pyqtSignal(list, str)  # songs, problem
-    open_page = pyqtSignal(str)
+    view_changed = Signal(object)  # PartyView
+    command_received = Signal(str, str, bool)  # action, who asked, already done
+    skip_player = Signal()  # press "next" on the host's own player
+    search_done = Signal(list, str)  # songs, problem
+    open_page = Signal(str)
 
     def __init__(self, config: Config, transport=MqttTransport) -> None:
         super().__init__()

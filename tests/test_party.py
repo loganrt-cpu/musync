@@ -1,13 +1,16 @@
 import asyncio
+import base64
 
 import pytest
 
+from musync.party import protocol
 from musync.party.follower import Follower, Player, PlayerError, PlayerState, Queued, Target, Unavailable
 from musync.party.matching import MAX_COVER
 from musync.party.matching import Song, clean_title, rank, score, search_text
 from musync.party.protocol import ClockSync, Sealer, new_code, parse_code
 from musync.party.queue import MAX_ITEMS, HostState, LeaderQueue, PartyQueue, QueueItem
 from musync.party.session import PartySession
+from musync.win32 import Aes
 
 RICK = Song("Never Gonna Give You Up", "Rick Astley", 213)
 
@@ -74,6 +77,65 @@ def test_codes_and_encryption():
     assert b.open(sealed) == {"hi": 1}
     assert other.open(sealed) is None and b.open(b"junk") is None
     assert code.replace("-", "") not in a.topic
+
+
+def test_older_versions_understand_each_other(monkeypatch):
+    """These were sealed by 2.8, with another library. One party can have both."""
+    monkeypatch.setattr(protocol.time, "time", lambda: 1766700000.9)
+    monkeypatch.setattr(protocol.secrets, "token_bytes", lambda count: bytes(range(count)))
+    sealer = Sealer("ABCD-EFGH-JKMN")
+    assert sealer.topic == "rlmo/1/85ffc7aa4b6396f26586d2f7b699f2e6"
+    for message, sealed in (
+        (
+            {"type": "bye"},
+            b"gAAAAABpTbPgAAECAwQFBgcICQoLDA0OD27ChGp1x2A_kwoB99EKi5fHFNetPPLTHjx272-zfy4887ZpdBPs8mBz"
+            b"GqYc9pguEw==",
+        ),
+        (  # exactly 16 bytes, a whole block
+            {"a": "12345678"},
+            b"gAAAAABpTbPgAAECAwQFBgcICQoLDA0OD-w2Zlv-W0DLpKZvbxmEKuHM9KmJyg6tguNC3hHxq6fpE1N9FNctOTnx"
+            b"DPaEwUUncPxMyvJodmtFZgtAwf86-Pk=",
+        ),
+        (
+            {"title": "Señorita ♪"},
+            b"gAAAAABpTbPgAAECAwQFBgcICQoLDA0OD6xXap4xp0W5_gAhj-950xrfdyD0MOq1w0FlVNAsKuP4HehE6G-Mq_Pl"
+            b"7GyhuVFv5FKH0cb_LeV8-ZUb6XW_-wc=",
+        ),
+    ):
+        assert sealer.open(sealed) == message
+        assert sealer.seal(message) == sealed
+
+
+def test_damaged_messages_are_ignored():
+    code = new_code()
+    sealer = Sealer(code)
+    sealed = sealer.seal({"type": "bye"})
+    raw = base64.urlsafe_b64decode(sealed)
+    for place in range(len(raw)):
+        wrong = bytes(byte ^ (index == place) for index, byte in enumerate(raw))
+        assert sealer.open(base64.urlsafe_b64encode(wrong)) is None, place
+    for length in range(len(sealed)):
+        assert sealer.open(sealed[:length]) is None, length
+    assert sealer.open(b"\xff" * 100) is None
+    assert sealer.open(sealer.seal(["a list"])) is None
+    sealed_by_a_later_format = Sealer(code)
+    sealed_by_a_later_format.VERSION = b"\x81"
+    assert sealer.open(sealed_by_a_later_format.seal({"type": "bye"})) is None
+
+
+def test_encrypting_leaves_what_it_gets_alone():
+    """Windows writes into one of these, which mustn't be Python's own copy."""
+    data, start = bytes(range(100, 140)), bytes(range(16))
+    aes = Aes(bytes(16))
+    assert aes.decrypt(aes.encrypt(data, start), start) == data
+    assert (data, start) == (bytes(range(100, 140)), bytes(range(16)))
+    with pytest.raises(OSError):
+        aes.decrypt(b"half a block", start)
+
+
+def test_the_same_message_never_looks_the_same():
+    sealer = Sealer(new_code())
+    assert len({sealer.seal({"type": "bye"}) for _ in range(50)}) == 50
 
 
 def test_clock_sync_prefers_fast_trips():

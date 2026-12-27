@@ -12,7 +12,7 @@ import threading
 import time
 from collections.abc import Iterable, Mapping
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PySide6.QtCore import QObject, Signal
 
 from . import win32
 from .chords import KEYS
@@ -26,7 +26,7 @@ def read_keys(keys: Iterable[str] = KEYS) -> frozenset[str]:
 
 
 class KeyboardReader(QObject):
-    pressed_changed = pyqtSignal(frozenset, bool)  # keys, game chat was already open
+    pressed_changed = Signal(frozenset, bool)  # keys, game chat was already open
 
     def __init__(self, bindings: Mapping[str, Iterable[str]]) -> None:
         super().__init__()

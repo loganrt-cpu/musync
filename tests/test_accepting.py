@@ -3,24 +3,28 @@
 import hashlib
 import os
 import re
+import subprocess
 import sys
-import time
 from datetime import datetime
 from pathlib import Path
-from threading import Thread
 
 import pytest
-from PyQt6 import sip
-from PyQt6.QtCore import QSize, Qt, QTimer
-from PyQt6.QtGui import QScreen
-from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
+import shiboken6
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QScreen
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from musync import app
 from musync.about import POLICY, PRIVACY, PolicyDialog
 from musync.config import Config
 
-TEXT = (Path(__file__).resolve().parent.parent / PRIVACY).read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parent.parent
+TEXT = (ROOT / PRIVACY).read_text(encoding="utf-8")
+# What a second copy does. It has to be another program: one can't talk to itself.
+TELL = """import sys
+from musync.app import _tell_running_copy
+sys.exit(not _tell_running_copy(sys.argv[1].encode()))"""
 
 
 def test_a_changed_policy_is_asked_again():
@@ -87,7 +91,7 @@ class Musync:
             return app.main()
         finally:  # normally the program ends here
             for listener in QApplication.instance().findChildren(app.Listener):
-                sip.delete(listener)
+                shiboken6.delete(listener)
 
 
 @pytest.fixture
@@ -163,16 +167,19 @@ def test_it_can_be_reached_while_it_asks(musync, monkeypatch, message):
     monkeypatch.setattr(
         PolicyDialog, "come_forward", lambda dialog: (seen.append("shown"), dialog.reject())
     )
-    ask, began = PolicyDialog.exec, time.monotonic()
+    ask, late, others = PolicyDialog.exec, [], []
 
     def answer(dialog):
-        QTimer.singleShot(10000, dialog.reject)  # or it would wait forever
-        Thread(target=app._tell_running_copy, args=(message.encode(),)).start()
+        # Or it would wait forever
+        QTimer.singleShot(30000, dialog, lambda: (late.append(True), dialog.reject()))
+        environment = os.environ | {"RL_MUSIC_OVERLAY_INSTANCE": app.INSTANCE_NAME}
+        other = [sys.executable, "-c", TELL, message]
+        others.append(subprocess.Popen(other, cwd=ROOT, env=environment))
         return ask(dialog)
 
     assert musync.open(answer, "--background") == 0
     assert seen == (["shown"] if message == "show" else [])
-    assert time.monotonic() - began < 9, "it didn't react"
+    assert not late and others[0].wait(30) == 0, "it didn't react"
     assert not musync.started and not musync.file.exists()
 
 

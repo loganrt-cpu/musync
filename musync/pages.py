@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PyQt6.QtCore import QPointF, QRectF, QSize, QSizeF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import (
+from PySide6.QtCore import QPointF, QRectF, QSize, QSizeF, Qt, QTimer, Signal
+from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetricsF,
@@ -17,7 +17,7 @@ from PyQt6.QtGui import (
     QPixmap,
     QRadialGradient,
 )
-from PyQt6.QtWidgets import (
+from PySide6.QtWidgets import (
     QAbstractButton,
     QFrame,
     QGridLayout,
@@ -58,7 +58,7 @@ DEVICES = {"controller": "Controller", "keyboard": "Keyboard"}
 class Page(QWidget):
     """A title and a scrolling column of cards."""
 
-    config_changed = pyqtSignal()
+    config_changed = Signal()
 
     def __init__(self, config: Config, title: str, subtitle: str) -> None:
         super().__init__()
@@ -249,8 +249,8 @@ class BindButton(QAbstractButton):
 
 
 class HomePage(Page):
-    action_requested = pyqtSignal(str)
-    open_page = pyqtSignal(str)
+    action_requested = Signal(str)
+    open_page = Signal(str)
 
     def __init__(self, config: Config) -> None:
         super().__init__(config, "Home", "Your music, without leaving the game.")
@@ -346,7 +346,7 @@ class HomePage(Page):
 
 
 class ControlsPage(Page):
-    keyboard_capture = pyqtSignal(bool)  # on while a keyboard bind is recorded
+    keyboard_capture = Signal(bool)  # on while a keyboard bind is recorded
 
     def __init__(self, config: Config) -> None:
         super().__init__(config, "Controls", "Skip, go back and pause from your controller or keyboard.")
@@ -549,7 +549,7 @@ class ScreenPreview(QWidget):
 
     ZOOM = 1.55  # enlarged so it can be read
     MARGIN = 6.0
-    moved = pyqtSignal(float, float)  # fractions, see placement.py
+    moved = Signal(float, float)  # fractions, see placement.py
 
     def __init__(self, config: Config) -> None:
         super().__init__()
@@ -690,8 +690,8 @@ MAX_GAMES = 100
 
 
 class OverlayPage(Page):
-    editing_changed = pyqtSignal(str)  # the game whose position is shown, or ""
-    moving_changed = pyqtSignal(bool)  # drag the real card on the screen
+    editing_changed = Signal(str)  # the game whose position is shown, or ""
+    moving_changed = Signal(bool)  # drag the real card on the screen
 
     def __init__(self, config: Config) -> None:
         super().__init__(config, "Overlay", "How your music appears over the game.")
@@ -835,9 +835,9 @@ class OverlayPage(Page):
 
 
 class ConnectionsPage(Page):
-    install_requested = pyqtSignal()
-    spotify_connect = pyqtSignal()
-    spotify_disconnect = pyqtSignal()
+    install_requested = Signal()
+    spotify_connect = Signal()
+    spotify_disconnect = Signal()
 
     def __init__(self, config: Config) -> None:
         super().__init__(

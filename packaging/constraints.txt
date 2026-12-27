@@ -1,0 +1,16 @@
+# Exactly what's in the installer. Smart App Control, a part of Windows 11, blocks
+# program files that are neither signed nor well known to Microsoft, and those of
+# a small library's newest version never are. Before a release, check_trust.ps1
+# has Windows say whether it would block one of these.
+PySide6-Essentials==6.12.1
+shiboken6==6.12.1
+pygame-ce==2.5.9
+winrt-runtime==3.2.1
+winrt-Windows.Foundation==3.2.1
+winrt-Windows.Foundation.Collections==3.2.1
+winrt-Windows.Media.Control==3.2.1
+winrt-Windows.Storage.Streams==3.2.1
+typing-extensions==4.16.0
+paho-mqtt==2.2.0
+websockets==17.4
+pyinstaller==6.22.3

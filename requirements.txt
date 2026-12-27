@@ -1,10 +1,9 @@
-PyQt6>=6.7
-pygame-ce>=2.5
+PySide6-Essentials>=6.10
+pygame-ce>=2.5  # only for its SDL2.dll, see sdl.py
 winrt-runtime>=3.0
 winrt-Windows.Foundation>=3.0
 winrt-Windows.Foundation.Collections>=3.0
 winrt-Windows.Media.Control>=3.0
 winrt-Windows.Storage.Streams>=3.0
-cryptography>=43
 paho-mqtt>=2.1
 websockets>=14

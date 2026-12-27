@@ -13,7 +13,7 @@ import traceback
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PySide6.QtCore import QObject, Signal
 from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
 )
@@ -67,8 +67,8 @@ class Track:
 
 
 class MediaController(QObject):
-    track_changed = pyqtSignal(object)  # Track | None, sent on every poll
-    cleared = pyqtSignal(bool)  # False if there was nothing to clear
+    track_changed = Signal(object)  # Track | None, sent on every poll
+    cleared = Signal(bool)  # False if there was nothing to clear
 
     def __init__(self, preferred_player: str = "", force_previous: bool = True) -> None:
         super().__init__()

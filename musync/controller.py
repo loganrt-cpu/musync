@@ -2,20 +2,14 @@
 
 from __future__ import annotations
 
-import os
+import ctypes
 import threading
 import time
 import traceback
 
-# Must be set before pygame is imported.
-os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
-os.environ["SDL_VIDEODRIVER"] = "dummy"  # we never open an SDL window
-os.environ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"] = "1"  # the game has focus, not us
-os.environ["SDL_JOYSTICK_THREAD"] = "1"
+from PySide6.QtCore import QObject, Signal
 
-import pygame  # noqa: E402
-from pygame._sdl2 import controller as sdl_controller  # noqa: E402
-from PyQt6.QtCore import QObject, pyqtSignal  # noqa: E402
+from . import sdl
 
 # Position = SDL_GameControllerButton value.
 SDL_BUTTONS = (
@@ -23,7 +17,7 @@ SDL_BUTTONS = (
     "dpad_up", "dpad_down", "dpad_left", "dpad_right",
     "misc", "paddle1", "paddle2", "paddle3", "paddle4", "touchpad",
 )  # fmt: skip
-TRIGGERS = {"lt": pygame.CONTROLLER_AXIS_TRIGGERLEFT, "rt": pygame.CONTROLLER_AXIS_TRIGGERRIGHT}
+TRIGGERS = {"lt": sdl.TRIGGER_LEFT, "rt": sdl.TRIGGER_RIGHT}
 TRIGGER_THRESHOLD = 16000  # of 32767
 POLL_SECONDS = 0.008
 
@@ -31,12 +25,14 @@ POLL_SECONDS = 0.008
 class ControllerReader(QObject):
     """Polls every connected gamepad on its own thread."""
 
-    pressed_changed = pyqtSignal(frozenset)
-    devices_changed = pyqtSignal(list)  # controller names
-    failed = pyqtSignal(str)
+    pressed_changed = Signal(frozenset)
+    devices_changed = Signal(list)  # controller names
+    failed = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
+        self._sdl: ctypes.CDLL | None = None
+        self._pads: list[int] = []
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="controller", daemon=True)
 
@@ -50,50 +46,48 @@ class ControllerReader(QObject):
 
     def _run(self) -> None:
         try:
-            pygame.display.init()  # SDL's event queue needs the video subsystem
-            pygame.joystick.init()
-            sdl_controller.init()
+            self._sdl = sdl.start()
             self._loop()
         except Exception as exc:
             traceback.print_exc()
             self.failed.emit(str(exc))
         finally:
-            sdl_controller.quit()
-            pygame.quit()
+            if self._sdl:
+                self._sdl.SDL_Quit()
 
     def _loop(self) -> None:
-        pads = self._open_all()
+        self._open_all()
         last: frozenset[str] = frozenset()
         while not self._stop.is_set():
-            events = pygame.event.get()
-            if any(e.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED) for e in events):
-                pads = self._open_all()
+            if self._devices_changed():
+                self._open_all()
             # Steam Input can show one pad twice, so merge all pads into one set.
-            pressed = frozenset().union(*(self._read(pad) for pad in pads))
+            pressed = frozenset().union(*map(self._read, self._pads))
             if pressed != last:
                 last = pressed
                 self.pressed_changed.emit(pressed)
             time.sleep(POLL_SECONDS)
 
-    def _open_all(self) -> list:
-        pads, names = [], []
-        for index in range(sdl_controller.get_count()):
-            if not sdl_controller.is_controller(index):
-                continue
-            try:
-                pad = sdl_controller.Controller(index)
-            except pygame.error:
-                continue  # unplugged in the meantime
-            pads.append(pad)
-            names.append(pad.name or "Controller")
-        self.devices_changed.emit(names)
-        return pads
+    def _devices_changed(self) -> bool:
+        """Go through what happened since the last time, which also updates the buttons."""
+        event, changed = (ctypes.c_uint32 * 16)(), False
+        while self._sdl.SDL_PollEvent(event):
+            changed |= event[0] in (sdl.JOYSTICK_ADDED, sdl.JOYSTICK_REMOVED)
+        return changed
 
-    @staticmethod
-    def _read(pad) -> set[str]:
-        try:
-            pressed = {name for i, name in enumerate(SDL_BUTTONS) if pad.get_button(i)}
-            pressed |= {n for n, axis in TRIGGERS.items() if pad.get_axis(axis) > TRIGGER_THRESHOLD}
-            return pressed
-        except pygame.error:
-            return set()  # unplugged; the removal event follows
+    def _open_all(self) -> None:
+        old, self._pads = self._pads, []
+        for index in range(self._sdl.SDL_NumJoysticks()):
+            if self._sdl.SDL_IsGameController(index):
+                if pad := self._sdl.SDL_GameControllerOpen(index):  # else it was just unplugged
+                    self._pads.append(pad)
+        for pad in old:
+            self._sdl.SDL_GameControllerClose(pad)
+        names = (self._sdl.SDL_GameControllerName(pad) or b"Controller" for pad in self._pads)
+        self.devices_changed.emit([name.decode(errors="replace") for name in names])
+
+    def _read(self, pad: int) -> set[str]:
+        """What's held down. Nothing, once it's unplugged."""
+        button, axis = self._sdl.SDL_GameControllerGetButton, self._sdl.SDL_GameControllerGetAxis
+        pressed = {name for i, name in enumerate(SDL_BUTTONS) if button(pad, i)}
+        return pressed | {n for n, a in TRIGGERS.items() if axis(pad, a) > TRIGGER_THRESHOLD}

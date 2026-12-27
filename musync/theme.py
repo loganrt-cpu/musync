@@ -4,9 +4,18 @@ from __future__ import annotations
 
 import zlib
 
-from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QImage,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
+from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFrame,
@@ -228,7 +237,7 @@ class Dropdown(QComboBox):
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(SECONDARY, 1.6, cap=Qt.PenCapStyle.RoundCap))
+        p.setPen(QPen(SECONDARY, 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         x, y = self.width() - 18.0, self.height() / 2
         p.drawLine(QPointF(x - 4, y - 2), QPointF(x, y + 2))
         p.drawLine(QPointF(x, y + 2), QPointF(x + 4, y - 2))

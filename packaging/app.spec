@@ -30,31 +30,27 @@ version_info = VSVersionInfo(
 analysis = Analysis(
     [str(ROOT / "packaging/launcher.py")],
     pathex=[str(ROOT)],
-    binaries=collect_dynamic_libs("winrt"),
+    binaries=collect_dynamic_libs("winrt")
+    + [(str(Path(get_package_paths("pygame")[1], "SDL2.dll")), ".")],  # see sdl.py
     # Loaded by name at run time, so PyInstaller can't see them.
-    hiddenimports=collect_submodules("winrt")
-    + collect_submodules("pygame._sdl2", filter=lambda name: name != "pygame._sdl2.mixer"),
+    hiddenimports=collect_submodules("winrt"),
     excludes=[
-        "tkinter", "numpy", "pytest", "PyQt6.QtPdf", "PyQt6.QtQml", "PyQt6.QtQuick",
-        # pygame is only here for controllers, not for sound, fonts and pictures.
-        "pygame.mixer", "pygame.mixer_music", "pygame._sdl2.mixer",
-        "pygame.font", "pygame._freetype", "pygame.imageext",
+        "tkinter", "numpy", "pytest", "pygame",
+        # Optional, and Smart App Control blocks it. The Python version does the same.
+        "websockets.speedups",
     ],
 )
 
 UNUSED = (
     # Parts of Qt this app never uses.
-    "opengl32sw.dll", "qt6pdf.dll", "qpdf.dll", "qt6/translations",
-    # PyInstaller takes these from any other program on the PC that has them.
-    # Without them, Qt uses Windows' own encryption.
-    "libcrypto-3-x64.dll", "libssl-3-x64.dll",
+    "opengl32sw.dll", "qt6pdf.dll", "qpdf.dll", "pyside6/translations",
+    # For encryption, Qt would take these from any other program on the PC that has
+    # them, and PyInstaller too. Without them, it uses what Windows has.
+    "qopensslbackend.dll", "libcrypto-3-x64.dll", "libssl-3-x64.dll",
 )
-PYGAME = Path(get_package_paths("pygame")[1])
 def used(entry):
-    name, source, _ = entry
-    if Path(source).parent == PYGAME and not name.endswith(".pyd"):
-        return name.endswith("SDL2.dll")  # what reads controllers
-    return not any(part in name.replace("\\", "/").lower() for part in UNUSED)
+    name = entry[0].replace("\\", "/").lower()
+    return not any(part in name for part in UNUSED)
 analysis.binaries = [e for e in analysis.binaries if used(e)]
 analysis.datas = [e for e in analysis.datas if used(e)]
 

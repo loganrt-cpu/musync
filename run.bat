@@ -14,7 +14,9 @@ if not exist .venv\Scripts\python.exe goto :no_python
 rem Install again whenever requirements.txt has changed since last time.
 fc /b requirements.txt .venv\installed.txt >nul 2>&1 && goto :launch
 echo Installing what the app needs...
-.venv\Scripts\python.exe -m pip install --disable-pip-version-check -r requirements.txt || goto :failed
+rem The versions it's tested with, or else what there is for this version of Python.
+set install=.venv\Scripts\python.exe -m pip install --disable-pip-version-check -r requirements.txt
+%install% -c packaging\constraints.txt 2>nul || %install% || goto :failed
 copy /y requirements.txt .venv\installed.txt >nul
 
 :launch

@@ -32,27 +32,21 @@ def _media() -> str:
 
 def _controller() -> str:
     """Presses a button on a simulated controller, which only this program sees."""
-    import ctypes
+    from . import sdl
+    from .controller import SDL_BUTTONS, ControllerReader
 
-    from .controller import SDL_BUTTONS, ControllerReader, pygame, sdl_controller
-
-    sdl = ctypes.CDLL(Path(pygame.__file__).with_name("SDL2.dll"))  # the copy pygame uses
-    sdl.SDL_JoystickOpen.restype = ctypes.c_void_p
-    sdl.SDL_JoystickSetVirtualButton.argtypes = ctypes.c_void_p, ctypes.c_int, ctypes.c_uint8
-
-    pygame.display.init()
-    sdl_controller.init()
-    count = sdl_controller.get_count()
-    index = sdl.SDL_JoystickAttachVirtual(1, 6, len(SDL_BUTTONS), 0)  # 1: a gamepad
-    pad = sdl_controller.Controller(index)
-    sdl.SDL_JoystickSetVirtualButton(sdl.SDL_JoystickOpen(index), SDL_BUTTONS.index("rb"), 1)
-    pygame.event.pump()
-    pressed = ControllerReader._read(pad)
-    sdl_controller.quit()
-    pygame.quit()
+    reader = ControllerReader()
+    reader._sdl = library = sdl.start()
+    count = library.SDL_NumJoysticks()
+    index = library.SDL_JoystickAttachVirtual(1, 6, len(SDL_BUTTONS), 0)  # 1: a gamepad
+    pad = library.SDL_GameControllerOpen(index)
+    joystick = library.SDL_JoystickOpen(index)
+    library.SDL_JoystickSetVirtualButton(joystick, SDL_BUTTONS.index("rb"), 1)
+    assert reader._devices_changed(), "a new controller wasn't noticed"
+    pressed = reader._read(pad)
+    library.SDL_Quit()
     assert pressed == {"rb"}, pressed
-    version = ".".join(map(str, pygame.get_sdl_version()))
-    return f"SDL {version} reads buttons, {count} real controller(s)"
+    return f"SDL {sdl.version()} reads buttons, {count} real controller(s)"
 
 
 def _party() -> str:
@@ -102,12 +96,13 @@ def _typing() -> str:
 
 
 def _covers() -> str:
-    from PyQt6.QtNetwork import QSslSocket
+    from PySide6.QtNetwork import QSslSocket
 
     from . import covers  # noqa: F401
 
     assert QSslSocket.supportsSsl(), "covers can't be downloaded"
-    return QSslSocket.activeBackend()
+    assert QSslSocket.activeBackend() == "schannel", "it isn't Windows' own encryption"
+    return "Windows' own encryption"
 
 
 def _licenses() -> str:
@@ -123,7 +118,7 @@ def _licenses() -> str:
 
 
 def _window() -> str:
-    from PyQt6.QtGui import QImageReader
+    from PySide6.QtGui import QImageReader
 
     from . import icons
     from .about import AboutDialog, PolicyDialog

@@ -13,7 +13,7 @@ function Invoke-Step($what, $file, $arguments) {
 
 New-Item -ItemType Directory -Force "$root\build" | Out-Null
 if ($env:GITHUB_REPOSITORY) { [IO.File]::WriteAllText("$root\build\update_source.txt", $env:GITHUB_REPOSITORY) }
-Invoke-Step 'Packages' $python '-m pip install --quiet --disable-pip-version-check -r requirements.txt pyinstaller==6.22.3'
+Invoke-Step 'Packages' $python '-m pip install --quiet --disable-pip-version-check -r requirements.txt pyinstaller -c packaging\constraints.txt'
 Invoke-Step 'Icon' $python 'packaging\make_icon.py build\app.ico'
 Invoke-Step 'App' $python '-m PyInstaller --noconfirm --clean --log-level WARN --distpath build\dist --workpath build\work packaging\app.spec'
 Invoke-Step 'Licenses' $python 'packaging\add_licenses.py build\dist\Musync'

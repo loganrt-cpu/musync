@@ -4,8 +4,8 @@ import struct
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QBuffer
-from PyQt6.QtGui import QGuiApplication
+from PySide6.QtCore import QBuffer
+from PySide6.QtGui import QGuiApplication
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from musync.icons import app_pixmap  # noqa: E402

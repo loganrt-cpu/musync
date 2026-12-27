@@ -1,6 +1,6 @@
 r"""Rebuilds the licenses folder from the libraries' own sources.
 
-Run it after adding a library, or when Qt or pygame get a big update:
+Run it after adding a library, or when Qt or SDL get a big update:
 
     .venv\Scripts\python.exe packaging\collect_licenses.py
 
@@ -22,7 +22,7 @@ from http.client import HTTPException
 from importlib.metadata import distribution, version
 from pathlib import Path
 
-from add_licenses import sdl_version
+from add_licenses import qVersion, sdl
 
 OUT = Path(__file__).resolve().parent.parent / "licenses"
 RULE = "=" * 78
@@ -76,8 +76,7 @@ def write(
 ) -> None:  # fmt: skip
     """`files` says what in the app this covers. `texts` may have a heading each."""
     parts = [
-        f"{name}\n\nCopyright (c) {holder}\n\n"
-        f"License: {license}\nWebsite: {site}\nFiles:   {files}"
+        f"{name}\n\nCopyright (c) {holder}\n\nLicense: {license}\nWebsite: {site}\nFiles:   {files}"
     ]
     for text in texts:
         heading, body = text if isinstance(text, tuple) else ("", text)
@@ -130,14 +129,14 @@ def qt_parts(qt: str) -> list[tuple[str, str]]:
 
 
 def sdl_parts() -> list[tuple[str, str]]:
-    """SDL, and other people's code in it. app.spec leaves out what else pygame brings."""
+    """SDL, and other people's code in it."""
     places = {
         "SDL": "LICENSE.txt",
         "HIDAPI, in SDL": "src/hidapi/LICENSE-bsd.txt",
         "yuv2rgb, in SDL": "src/video/yuv2rgb/LICENSE",
         "FreeBSD's math library, in SDL": "src/libm/k_cos.c",
     }
-    release = f"release-{sdl_version()}"
+    release = f"release-{sdl.version()}"
     texts = fetch([github("libsdl-org/SDL", release, path) for path in places.values()])
     comments = re.findall(r"/\*(.*?)\*/", texts[-1], re.S)  # this one's is in its code
     text = next(c for c in comments if "opyright" in c)
@@ -145,37 +144,29 @@ def sdl_parts() -> list[tuple[str, str]]:
     return list(zip(places, texts))
 
 
-def rust_parts() -> str:
-    """What cryptography's compiled half is made of."""
-    files = distribution("cryptography").files
-    sbom = next(f for f in files if f.name == "cryptography-rust.cyclonedx.json")
-    parts = json.loads(sbom.read_text(encoding="utf-8"))["components"]
-    lines = [
-        f"{p['name']} {p['version']}: {p['licenses'][0]['expression']}"
-        for p in parts
-        if not p["name"].startswith("cryptography")
-    ]
-    return "Where there's a choice, they're used under Apache 2.0.\n\n" + "\n".join(lines)
-
-
 def main() -> None:
     OUT.mkdir(exist_ok=True)
-    qt, pygame = version("PyQt6-Qt6"), version("pygame-ce")
+    qt = qVersion()
     python = "v" + ".".join(map(str, sys.version_info[:3]))
-    crates = {
-        "asn1": github("alex/rust-asn1", "main", "LICENSE"),
-        "openssl-sys": github("sfackler/rust-openssl", "master", "openssl-sys/LICENSE-MIT"),
-        "pem": github("jcreekmore/pem-rs", "master", "LICENSE.md"),
-    }
+    lgpl = web(github("qt/qtbase", f"v{qt}", "LICENSES/LGPL-3.0-only.txt"))
+    gpl = (
+        "The GNU General Public License",
+        "Its version 3, which the above adds to, is in LICENSE.txt.",
+    )
     write(
-        "PyQt6",
+        "PySide6",
         "Connects Python to Qt.",
-        "Riverbank Computing Limited <info@riverbankcomputing.com>",
-        "GNU General Public License, version 3",
-        "https://www.riverbankcomputing.com/software/pyqt/",
-        "PyQt6, PyQt6/Qt*.pyd, PyQt6/sip*.pyd",
-        "The text of its license is in LICENSE.txt, as Musync has the same one.",
-        ("The sip module", own("PyQt6-sip", "LICENSE")),
+        "The Qt Company Ltd. and other contributors",
+        "GNU Lesser General Public License, version 3",
+        "https://pyside.org/",
+        "PySide6, PySide6/Qt*.pyd, PySide6/pyside6.abi3.dll, "
+        "shiboken6, shiboken6/Shiboken.pyd, shiboken6/shiboken6.abi3.dll",
+        lgpl,
+        gpl,
+        (
+            "Parts from Python",
+            "Copyright (c) 2001-2018 Python Software Foundation. Their license is Python's.",
+        ),
     )
     write(
         "Qt",
@@ -183,22 +174,18 @@ def main() -> None:
         "The Qt Company Ltd. and other contributors",
         "GNU Lesser General Public License, version 3",
         "https://www.qt.io/",
-        "PyQt6/Qt6/**",
-        own("PyQt6-Qt6", "LICENSE"),
-        (
-            "The GNU General Public License",
-            "Its version 3, which the above adds to, is in LICENSE.txt.",
-        ),
+        "PySide6/Qt6*.dll, PySide6/plugins/**",
+        lgpl,
+        gpl,
         *qt_parts(qt),
     )
     write(
-        "pygame-ce",
-        "Reads controllers, with SDL.",
-        "Pete Shinners and other contributors; SDL (c) Sam Lantinga",
-        "GNU Lesser General Public License, version 2.1; SDL: zlib License",
-        "https://pyga.me/",
-        "pygame, pygame/*.pyd, pygame/_sdl2/*.pyd, pygame/SDL2.dll, SDL2.dll",
-        web(github("pygame-community/pygame-ce", pygame, "docs/LGPL.txt")),
+        "SDL",
+        "Reads controllers.",
+        "Sam Lantinga and other contributors",
+        "zlib License",
+        "https://www.libsdl.org/",
+        "SDL2.dll",
         *sdl_parts(),
     )
     write(
@@ -208,7 +195,8 @@ def main() -> None:
         "Python Software Foundation License, version 2",
         "https://www.python.org/",
         "python3*.dll, base_library.zip, libcrypto-3.dll, libssl-3.dll, libffi-*.dll, "
-        "typing_extensions, VCRUNTIME140*.dll, ucrtbase.dll, api-ms-win-*.dll",
+        "typing_extensions, ucrtbase.dll, api-ms-win-*.dll, **/VCRUNTIME140*.dll, "
+        "**/MSVCP140*.dll, **/msvcp140*.dll",
         Path(sys.base_prefix, "LICENSE.txt").read_text(encoding="utf-8"),
         (
             "Parts of Python made by others",
@@ -220,21 +208,8 @@ def main() -> None:
         (
             "Microsoft Visual C++ Runtime",
             "Copyright (c) Microsoft Corporation. All rights reserved.\n"
-            "Python and Qt need these files, and Microsoft lets programs bring them along.",
+            "Python and the libraries need these files, and Microsoft lets programs bring them.",
         ),
-    )
-    write(
-        "cryptography",
-        "Encrypts party messages.",
-        "Individual contributors; OpenSSL (c) The OpenSSL Project Authors",
-        "Apache License 2.0, or BSD 3-clause",
-        "https://cryptography.io/",
-        "cryptography, cryptography/**, cryptography-*.dist-info/**, _cffi_backend*.pyd",
-        own("cryptography", "LICENSE", "LICENSE.BSD", "LICENSE.APACHE"),
-        ("OpenSSL", "Copyright (c) The OpenSSL Project Authors. Apache License 2.0, above."),
-        ("cffi", own("cffi", "LICENSE")),
-        ("Parts written in Rust", rust_parts()),
-        *zip(crates, fetch(list(crates.values()))),
     )
     write(
         "paho-mqtt",
@@ -260,8 +235,8 @@ def main() -> None:
         "Microsoft Corporation, David Lechner",
         "MIT",
         "https://github.com/pywinrt/pywinrt",
-        "winrt, winrt/**",
-        own("winrt-runtime", "LICENSE"),
+        "winrt, winrt/*.pyd",
+        web(github("pywinrt/pywinrt", f"v{version('winrt-runtime')}", "LICENSE")),
     )
     write(
         "PyInstaller",

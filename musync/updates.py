@@ -15,9 +15,8 @@ import subprocess
 import threading
 import traceback
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
-
-from PyQt6.QtCore import QObject, pyqtSignal
 
 from . import __version__
 from .paths import APP_DIR, DATA_DIR, INSTALLED
@@ -151,13 +150,25 @@ def install_at_start(enabled: bool, background: bool) -> bool:
         return False
 
 
-class Updater(QObject):
-    # Version that can be installed now, and whether that hasn't been tried yet
-    ready = pyqtSignal(str, bool)
+def look(repository: str, pending: Pending) -> dict | None:
+    """Download what's newer than this copy. Returns the update that can be installed."""
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
+        return None
+    with _open(f"https://api.github.com/repos/{repository}/releases/latest") as response:
+        found = pick(json.loads(response.read(2_000_000)))
+    if found:
+        have = pending.ready()
+        if not have or have["version"] != found[0]:
+            pending.download(*found)
+    return pending.ready()
 
-    def __init__(self, enabled: bool) -> None:
-        super().__init__()
+
+class Updater:
+    def __init__(self, enabled: bool, ready: Callable[[str, bool], None]) -> None:
+        """`ready` is told, on another thread, which version can be installed now, and
+        whether that hasn't been tried yet."""
         self._enabled = enabled
+        self._ready = ready
         self._pending = Pending()
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -194,14 +205,5 @@ class Updater(QObject):
             self._wake.wait(CHECK_SECONDS)
 
     def check(self, repository: str) -> None:
-        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
-            return
-        with _open(f"https://api.github.com/repos/{repository}/releases/latest") as response:
-            found = pick(json.loads(response.read(2_000_000)))
-        if found:
-            have = self._pending.ready()
-            if not have or have["version"] != found[0]:
-                self._pending.download(*found)
-        note = self._pending.ready()
-        if note:
-            self.ready.emit(note["version"], not note.get("tried"))
+        if note := look(repository, self._pending):
+            self._ready(note["version"], not note.get("tried"))

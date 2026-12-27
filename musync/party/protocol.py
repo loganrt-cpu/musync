@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import re
 import secrets
+import time
 
-from cryptography.fernet import Fernet, InvalidToken
+from ..win32 import Aes
 
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"  # no look-alikes
 CODE_LENGTH = 12
@@ -32,7 +34,10 @@ class Sealer:
     """Encrypts messages with a key only holders of the party code can derive.
 
     The relay sees an unrelated-looking topic name and unreadable payloads.
+    The format is Fernet (github.com/fernet/spec), as in every version so far.
     """
+
+    VERSION = b"\x80"
 
     def __init__(self, code: str) -> None:
         secret = hashlib.scrypt(
@@ -41,18 +46,29 @@ class Sealer:
             n=2**15, r=8, p=1, maxmem=64 * 1024 * 1024, dklen=48,
         )  # fmt: skip
         self.topic = "rlmo/1/" + secret[:16].hex()
-        self._fernet = Fernet(base64.urlsafe_b64encode(secret[16:]))
+        self._signing_key, self._aes = secret[16:32], Aes(secret[32:])
+
+    def _signature(self, data: bytes) -> bytes:
+        return hmac.digest(self._signing_key, data, "sha256")
 
     def seal(self, message: dict) -> bytes:
         text = json.dumps(message, separators=(",", ":"), ensure_ascii=False)
-        return self._fernet.encrypt(text.encode())
+        start, now = secrets.token_bytes(16), int(time.time()).to_bytes(8, "big")
+        data = self.VERSION + now + start + self._aes.encrypt(text.encode(), start)
+        return base64.urlsafe_b64encode(data + self._signature(data))
 
     def open(self, payload: bytes) -> dict | None:
         if len(payload) > MAX_MESSAGE:
             return None
         try:
-            message = json.loads(self._fernet.decrypt(payload))
-        except (InvalidToken, ValueError):
+            token = base64.urlsafe_b64decode(payload)
+            data, signature = token[:-32], token[-32:]
+            if data[:1] != self.VERSION:
+                return None
+            if not hmac.compare_digest(signature, self._signature(data)):
+                return None  # damaged, or not from someone in the party
+            message = json.loads(self._aes.decrypt(data[25:], data[9:25]))
+        except (OSError, ValueError):
             return None
         return message if isinstance(message, dict) else None
 

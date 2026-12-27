@@ -7,9 +7,9 @@ notices when it has worked.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QGuiApplication, QPainter
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QPainter
+from PySide6.QtWidgets import (
     QDialog,
     QGridLayout,
     QHBoxLayout,
@@ -26,7 +26,7 @@ from .theme import Card, Dropdown, divider
 
 
 class SetupDialog(QDialog):
-    never_again = pyqtSignal()
+    never_again = Signal()
 
     def __init__(self, parent: QWidget, offered: bool = False) -> None:
         """`offered`: the app brought it up itself, rather than the player."""

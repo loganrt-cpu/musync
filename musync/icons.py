@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from PyQt6.QtCore import QByteArray, QPointF, QRectF, Qt
-from PyQt6.QtGui import (
+from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
+from PySide6.QtGui import (
     QColor,
     QGuiApplication,
     QIcon,
@@ -15,7 +15,7 @@ from PyQt6.QtGui import (
     QPen,
     QPixmap,
 )
-from PyQt6.QtSvg import QSvgRenderer
+from PySide6.QtSvg import QSvgRenderer
 
 # 24 x 24, drawn as 1.8 px lines.
 _LINES = {
@@ -93,7 +93,7 @@ def app_pixmap(size: int) -> QPixmap:
     m.lineTo(48, 45)
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(
-        QPen(white, 5.5, cap=Qt.PenCapStyle.RoundCap, join=Qt.PenJoinStyle.RoundJoin)
+        QPen(white, 5.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
     )
     p.drawPath(m)
     p.setPen(Qt.PenStyle.NoPen)
