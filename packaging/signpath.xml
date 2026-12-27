@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What SignPath may sign: only files that say they're Musync, in the version being
+     released. SignPath has its own copy of this, so changes have to be pasted there too.
+
+     A release takes two requests, each with some of these files (see sign.ps1): first the
+     program and its uninstaller, then the installer made from them. What isn't listed
+     here comes back unsigned, which stops the release.
+
+     Inno Setup, which makes the installer and the uninstaller, fills up their name with
+     spaces to 60 characters and their version to 50, and SignPath wants them exactly like
+     that. So these two are in a folder that says how long the version is: 5 for 2.8.2. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set>
+      <include path="Musync.exe" min-matches="0" product-name="Musync" product-version="${version}" />
+      <include path="5/*.exe" min-matches="0"
+        product-name="Musync                                                      "
+        product-version="${version}                                             " />
+      <include path="6/*.exe" min-matches="0"
+        product-name="Musync                                                      "
+        product-version="${version}                                            " />
+      <include path="7/*.exe" min-matches="0"
+        product-name="Musync                                                      "
+        product-version="${version}                                           " />
+      <for-each>
+        <authenticode-sign description="Musync" description-url="https://github.com/loganrt-cpu/musync" />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

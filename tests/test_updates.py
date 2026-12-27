@@ -2,11 +2,13 @@ import hashlib
 import io
 import json
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from musync import __version__, updates
+from musync.config import Config
 
 DATA = b"new version"
 SHA = hashlib.sha256(DATA).hexdigest()
@@ -23,6 +25,12 @@ def test_older_copies_can_still_update():
     workflow = (Path(__file__).parent.parent / ".github/workflows/release.yml").read_text()
     publish = next(line for line in workflow.splitlines() if "gh release create" in line)
     assert "RL-Music-Overlay-Setup.exe" in publish and updates.ASSET in publish
+
+
+def test_the_installer_can_turn_updates_off():
+    settings = Path(__file__).parent.parent / "packaging/no_updates.json"
+    config = Config.from_dict(json.loads(settings.read_text()))
+    assert config == replace(Config(), auto_update=False)
 
 
 def test_versions_compare_as_numbers():

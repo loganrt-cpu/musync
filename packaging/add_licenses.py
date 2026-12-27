@@ -102,6 +102,20 @@ def plain(markdown: str) -> str:
     return re.sub(r"(?<=\S)\n(?=[^\n-])", " ", re.sub(r"\n +", "\n", text))
 
 
+def release_notes(app_version: str, versions: str) -> str:
+    """What the release's page on GitHub says. release.yml adds whether it's signed."""
+    page = f"https://github.com/{REPOSITORY}/blob/v{app_version}"
+    return (
+        "Control your music from your controller or keyboard in any game, and listen in sync "
+        f"with friends. [What Musync does and how to install it]({page}/README.md)\n\n"
+        f"[License]({page}/LICENSE.txt) (GNU GPL, version 3) \u00b7 "
+        f"[Library licenses]({page}/licenses/README.md) \u00b7 "
+        f"[Privacy policy]({page}/PRIVACY.md) \u00b7 "
+        f"[Code signing policy]({page}/README.md#code-signing-policy)\n\n"
+        f"<details><summary>Versions and source code</summary>\n\n{versions}\n\n</details>\n"
+    )
+
+
 def main(folder: str) -> None:
     app, build = Path(folder), ROOT / "build"
     if missing := uncovered(contents(app), covered()):
@@ -121,14 +135,8 @@ def main(folder: str) -> None:
     with open(app / "licenses/README.md", "a", encoding="utf-8", newline="\n") as file:
         file.write(f"\n## Versions and source code\n\n{versions}\n")
 
-    page = f"https://github.com/{REPOSITORY}/blob/v{app_version}"
     (build / "release_notes.md").write_text(
-        f"[License]({page}/LICENSE.txt) (GNU GPL, version 3) \u00b7 "
-        f"[Library licenses]({page}/licenses/README.md) \u00b7 "
-        f"[Privacy policy]({page}/PRIVACY.md)\n\n"
-        f"<details><summary>Versions and source code</summary>\n\n{versions}\n\n</details>\n",
-        encoding="utf-8",
-        newline="\n",
+        release_notes(app_version, versions), encoding="utf-8", newline="\n"
     )
     (build / "before_install.txt").write_text(
         "Musync is free software under the GNU General Public License, version 3, and comes "

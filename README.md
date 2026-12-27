@@ -12,13 +12,14 @@ It works with YouTube Music, Spotify, SoundCloud and Apple Music, and
 
 ## Install
 
-Download **Musync-Setup.exe** from the repo's **Releases** page and
-run it. Nothing else is needed, and it doesn't ask for administrator rights.
+Download **Musync-Setup.exe** from the
+[latest release](https://github.com/loganrt-cpu/musync/releases/latest) and run it.
+Nothing else is needed, and it doesn't ask for administrator rights.
 
-The installer isn't signed, so Windows may say it "protected your PC". Check
-that you got it from this repo, then choose **More info > Run anyway**. Where
-Smart App Control is on, it can block the installer for the same reason, and it
-has no exceptions for single apps.
+The installer isn't signed [yet](#code-signing-policy), so Windows may say it
+"protected your PC". Check that you got it from this repo, then choose
+**More info > Run anyway**. Where Smart App Control is on, it can block the
+installer for the same reason, and it has no exceptions for single apps.
 
 The first time it opens, the app asks you to accept its
 [privacy policy](PRIVACY.md), and does nothing else until you do. It only asks
@@ -31,6 +32,9 @@ The app looks for a new version when it opens and installs it within a minute
 or so, unless you're in a game or a party. One that comes out while it's open
 installs at the next start, or when you click **Restart to update**. Turn this off on the Controls
 page. Settings are kept in `%APPDATA%\Musync`.
+
+To remove Musync, open **Settings > Apps > Installed apps** in Windows. It asks
+whether to delete your settings too.
 
 ## Run from source
 
@@ -261,6 +265,21 @@ with no warranty.
 It's built with [libraries that have their own licenses](licenses/README.md).
 What it does with your information is in the [privacy policy](PRIVACY.md).
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io),
+certificate by [SignPath Foundation](https://signpath.org). They have yet to
+accept Musync, so releases up to now aren't signed.
+
+- **What gets signed**: the installer, the app and its uninstaller, and only if
+  GitHub built them from this repo. The libraries in the app stay as their makers
+  published them.
+- **Committers and reviewers**: [loganrt-cpu](https://github.com/loganrt-cpu)
+- **Approvers**: [loganrt-cpu](https://github.com/loganrt-cpu), who has to approve
+  each release before it's signed
+- **Privacy**: the [privacy policy](PRIVACY.md) says what Musync sends over the
+  internet. The installer shows it, and Musync does nothing until you accept it.
+
 ## Development
 
 To release a new version, raise `__version__` in `musync/__init__.py`
@@ -276,6 +295,15 @@ in it without a license text, or if a link to a library's source code is dead.
 A release also stops if Smart App Control, which many Windows 11 PCs have on, would
 block one of the libraries' files. It allows those that are signed or well known to
 Microsoft, so an older version of a small library can be better than its newest.
+
+Once SignPath has accepted Musync, it signs new versions before they're published.
+The approver gets two e-mails per version, one for the app and one for the
+installer made from it, and nothing is published until both are approved. For this,
+SignPath needs a project named `musync`, with `packaging/signpath.xml` as its
+artifact configuration, the policies `release-signing` and `test-signing`, and
+GitHub as its trusted build system. The repo needs the variable
+`SIGNPATH_ORGANIZATION_ID` and the secret `SIGNPATH_API_TOKEN`. To try it without
+publishing anything, run the workflow by hand with **trial** on.
 
 If the app starts sending or saving something new, `PRIVACY.md` has to say so.
 Give it a new date then, also as `POLICY` in `about.py`, and everyone is asked to

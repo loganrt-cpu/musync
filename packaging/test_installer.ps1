@@ -1,5 +1,6 @@
 # Installs, updates and removes the real installer. Meant for GitHub's build
 # machines: it changes the PC it runs on, so it refuses to run anywhere else.
+param([switch]$Signed)  # everything of ours has to be signed, see sign.ps1
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only for GitHub Actions.' }
 $setup = Resolve-Path 'dist\Musync-Setup.exe'
@@ -44,6 +45,11 @@ Assert 'browser extension installed' (Test-Path "$dir\browser_extension\manifest
 Assert 'start menu shortcut' (Test-Path $startMenu)
 Assert 'knows where updates come from' ((Get-Content "$dir\update_source.txt") -eq $env:GITHUB_REPOSITORY)
 Assert 'not opened by a silent install' ((Get-App).Count -eq 0)
+if ($Signed) {
+    foreach ($file in $setup, $exe, "$dir\unins000.exe") {
+        Assert "$(Split-Path $file -Leaf) is signed" ((Get-AuthenticodeSignature $file).Status -eq 'Valid')
+    }
+}
 
 # A build machine has no controller or music, but every part must load.
 $untouched = "$env:APPDATA\RL Music Overlay\config.json"
@@ -91,6 +97,17 @@ foreach ($i in 1..20) { if (Test-Path $dir) { Start-Sleep -Milliseconds 500 } }
 Assert 'uninstall removes the program' (-not (Test-Path $exe))
 Assert 'uninstall removes the shortcut' (-not (Test-Path $startMenu))
 Assert 'silent uninstall keeps settings' (Test-Path $settings)
+
+# Someone who doesn't want automatic updates. It's only asked if there are no settings yet.
+$noUpdates = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MERGETASKS="!updates"'
+$before = Get-Content $settings -Raw
+Invoke-Program $setup $noUpdates
+Assert 'installing again keeps settings' ((Get-Content $settings -Raw) -eq $before)
+Remove-Item $settings, $backup
+Invoke-Program $setup $noUpdates
+Assert 'updates can be turned off while installing' ((Get-Content $settings -Raw | ConvertFrom-Json).auto_update -eq $false)
+Invoke-Program "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+Assert 'nothing is left of the program' (Wait-Until { -not (Test-Path $dir) })
 
 # Someone with the last version under the old name, updating from inside the app
 Remove-Item $data -Recurse -Force

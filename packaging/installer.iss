@@ -1,4 +1,4 @@
-; Inno Setup script. Run it through build.ps1, which passes AppVersion.
+; Inno Setup script. Run it through make_installer.ps1, which passes AppVersion.
 
 #define AppName "Musync"
 #define AppExe AppName + ".exe"
@@ -32,6 +32,12 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=no
+#ifdef SignedUninstallerDir
+; Signed outside of Inno Setup, see sign.ps1. This covers the copy of itself that an
+; installer runs, too.
+SignedUninstaller=yes
+SignedUninstallerDir={#SignedUninstallerDir}
+#endif
 
 [Messages]
 WizardInfoBefore=Privacy and license
@@ -40,6 +46,8 @@ InfoBeforeLabel=What Musync does with your information, and the license it comes
 [Tasks]
 Name: desktop; Description: "Create a desktop shortcut"
 Name: startup; Description: "Start with Windows, in the background"; Flags: unchecked
+; The one thing the app does over the internet by itself. Later, it's a setting in the app.
+Name: updates; Description: "Update automatically, by asking GitHub for new versions"; Check: NoSettingsYet
 
 [InstallDelete]
 ; Files of an older version must not linger. Settings are kept elsewhere.
@@ -55,6 +63,7 @@ Source: "..\build\dist\{#AppName}\*"; DestDir: "{app}"; Flags: ignoreversion rec
 Source: "..\browser_extension\*"; DestDir: "{app}\browser_extension"; Flags: ignoreversion recursesubdirs
 ; Which GitHub repo to update from; only builds made there have it.
 Source: "..\build\update_source.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "no_updates.json"; DestDir: "{userappdata}\{#AppName}"; DestName: "config.json"; Tasks: not updates; Check: NoSettingsYet; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -71,6 +80,14 @@ Filename: "{app}\{#AppExe}"; Parameters: "--background"; Flags: nowait; Check: R
 function ReopenAs(How: String): Boolean;
 begin
   Result := CompareText(ExpandConstant('{param:REOPEN|}'), How) = 0;
+end;
+
+{ Whoever has some already, also under the old name, has chosen in the app. }
+function NoSettingsYet: Boolean;
+begin
+  Result := not FileExists(ExpandConstant('{userappdata}\{#AppName}\config.json'))
+    and not FileExists(ExpandConstant('{userappdata}\{#AppName}\config.backup.json'))
+    and not FileExists(ExpandConstant('{userappdata}\{#OldName}\config.json'));
 end;
 
 { Windows won't open a running program for writing, so this tells when the
